@@ -22,3 +22,11 @@ Equipment cannot be switched during combat. The addon applies the currently matc
 The **Gear** button shows all current Equipment Manager sets; left-click it and select a set to equip it. Open the menu again after adding, renaming, or deleting a set to refresh the list. Manual selection is unavailable in combat and is not queued. Automatic rules can equip another set when conditions change.
 
 The button starts locked. Right-click it to unlock or lock it, and drag it with the left mouse button while unlocked. Its position and lock state are saved per character.
+
+## Biome gear suggestions
+
+The addon includes a small starter catalogue for Forest/Grassland and Wasteland areas. It checks the item IDs in saved Equipment Manager sets, then recommends a set containing a matching item when you enter a seeded zone. The starter items are Rune of the Guard Captain (19120) and Jewel of the Guard Captain (270225) for Forest/Grassland, and Wastewanderer Rations (277950) for Wasteland. Seeded zones include Elwynn Forest, Ashenvale, Mulgore, Westfall, Redridge Mountains, Badlands, Blasted Lands, Desolace, Durotar, and Silithus.
+
+In `/fgs`, enable **Suggest set changes (show a popup)** to confirm a matching gear change instead of having automatic rules equip it immediately. Equip applies the suggested set; Dismiss leaves your gear unchanged. The setting affects automatic and biome-driven changes, not manual choices from the Gear button. Suggestions are deferred during combat. With suggestions off, matching sets are equipped automatically as usual.
+
+Zone matching uses the exact localized main-zone name returned by the client. Add other zone names, separated by commas, in the Forest/Grassland or Wasteland fields. Item detection uses an intentionally small starter item-ID catalogue; it is not a full database of every conditional item. Unknown items and zones aren't guessed, and adding more item IDs/biome tags requires extending that catalogue.

@@ -5,6 +5,9 @@ local window
 local statusText = "Ready"
 local lastTarget
 local elapsedTime = 0
+local suggestionPopup
+local pendingSuggestion
+local getSetNames
 
 local rules = {
     { key = "swimming", label = "Swimming" },
@@ -13,10 +16,67 @@ local rules = {
     { key = "default", label = "Default" },
 }
 
+local biomeZones = {
+    ["Elwynn Forest"] = { forest = true },
+    ["Ashenvale"] = { forest = true },
+    ["Mulgore"] = { forest = true },
+    ["Westfall"] = { forest = true },
+    ["Redridge Mountains"] = { forest = true },
+    ["Badlands"] = { wasteland = true },
+    ["Blasted Lands"] = { wasteland = true },
+    ["Desolace"] = { wasteland = true },
+    ["Durotar"] = { wasteland = true },
+    ["Silithus"] = { wasteland = true },
+}
+
+local biomeItems = {
+    [19120] = { forest = "Rune of the Guard Captain" },
+    [270225] = { forest = "Jewel of the Guard Captain" },
+    [277950] = { wasteland = "Wastewanderer Rations" },
+}
+
 local function setStatus(message)
     statusText = message
     if window then
         window.status:SetText(message)
+    end
+end
+
+local function getBiomeTarget()
+    local zone = GetRealZoneText()
+    local biomes = {}
+    for biome, enabled in pairs(biomeZones[zone] or {}) do
+        biomes[biome] = enabled
+    end
+    for biome, field in pairs({ forest = "forestZones", wasteland = "wastelandZones" }) do
+        for entry in (db[field] .. ","):gmatch("(.-),") do
+            entry = entry:match("^%s*(.-)%s*$")
+            if entry ~= "" and entry == zone then
+                biomes = biomes or {}
+                biomes[biome] = true
+            end
+        end
+    end
+    if not next(biomes) then
+        return nil
+    end
+
+    local names = getSetNames()
+    for _, name in ipairs(names) do
+        local id = C_EquipmentSet.GetEquipmentSetID(name)
+        if id then
+            local itemIDs = C_EquipmentSet.GetItemIDs(id) or {}
+            for _, itemID in pairs(itemIDs) do
+                local matchedBiomes = biomeItems[itemID]
+                if matchedBiomes then
+                    for biome in pairs(biomes) do
+                        if matchedBiomes[biome] then
+                            return name, biome
+                        end
+                    end
+                end
+            end
+        end
     end
 end
 
@@ -31,24 +91,99 @@ local function getTarget()
         return db.mounted
     end
     if db.zone and db.zoneName ~= "" and GetRealZoneText() == db.zoneName then
-        return db.zone
+        return db.zone, nil, "configured"
+    end
+    local biomeSet, biome = getBiomeTarget()
+    if biomeSet then
+        return biomeSet, biome, "biome"
     end
     if db.default then
-        return db.default
+        return db.default, nil, "default"
     end
     return nil, "No matching set. Your current gear is unchanged."
+end
+
+local function clearSuggestion()
+    if suggestionPopup and suggestionPopup:IsShown() then
+        suggestionPopup:Hide()
+    end
+    pendingSuggestion = nil
+end
+
+local function equipSet(name)
+    if InCombatLockdown() then
+        setStatus("Cannot equip a set during combat.")
+        return false
+    end
+    local id = C_EquipmentSet.GetEquipmentSetID(name)
+    if not id then
+        setStatus("Set not found: " .. name)
+        return false
+    end
+    if C_EquipmentSet.UseEquipmentSet(id) then
+        setStatus("Equipped: " .. name)
+        return true
+    end
+    setStatus("Could not equip " .. name .. ". Check your bags.")
+    return false
+end
+
+local function showSuggestion(name, biome)
+    if not suggestionPopup then
+        local popup = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+        popup:SetSize(360, 140)
+        popup:SetPoint("CENTER")
+        popup:SetFrameStrata("DIALOG")
+        popup:SetBackdrop({
+            bgFile = "Interface/Tooltips/UI-Tooltip-Background",
+            edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
+            tile = true, tileSize = 16, edgeSize = 16,
+            insets = { left = 4, right = 4, top = 4, bottom = 4 },
+        })
+        popup:SetBackdropColor(0, 0, 0, 0.95)
+        popup:EnableMouse(true)
+        popup.title = popup:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        popup.title:SetPoint("TOP", 0, -18)
+        popup.message = popup:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        popup.message:SetPoint("TOP", 0, -50)
+        popup.message:SetWidth(320)
+        popup.message:SetJustifyH("CENTER")
+        local equip = CreateFrame("Button", nil, popup, "UIPanelButtonTemplate")
+        equip:SetSize(100, 26)
+        equip:SetPoint("BOTTOMLEFT", 55, 18)
+        equip:SetText("Equip")
+        equip:SetScript("OnClick", function()
+            local target = pendingSuggestion
+            clearSuggestion()
+            if target then
+                equipSet(target)
+            end
+        end)
+        local dismiss = CreateFrame("Button", nil, popup, "UIPanelButtonTemplate")
+        dismiss:SetSize(100, 26)
+        dismiss:SetPoint("BOTTOMRIGHT", -55, 18)
+        dismiss:SetText("Dismiss")
+        dismiss:SetScript("OnClick", clearSuggestion)
+        popup:SetScript("OnHide", function() pendingSuggestion = nil end)
+        suggestionPopup = popup
+    end
+    pendingSuggestion = name
+    suggestionPopup.title:SetText("Suggested gear change")
+    suggestionPopup.message:SetText(name .. " contains gear recommended for " .. biome .. " areas.")
+    suggestionPopup:Show()
 end
 
 local function evaluate(force)
     if not db then
         return
     end
-    local target, message = getTarget()
+    local target, message, targetType = getTarget()
     if not force and target == lastTarget then
         return
     end
     lastTarget = target
     if not target then
+        clearSuggestion()
         setStatus(message)
         return
     end
@@ -63,15 +198,18 @@ local function evaluate(force)
     end
     local _, _, _, isEquipped = C_EquipmentSet.GetEquipmentSetInfo(id)
     if isEquipped then
+        clearSuggestion()
         setStatus("Active: " .. target)
-    elseif C_EquipmentSet.UseEquipmentSet(id) then
-        setStatus("Equipped: " .. target)
+    elseif db.suggestChanges then
+        showSuggestion(target, targetType == "biome" and message or GetRealZoneText())
+        setStatus("Suggested: " .. target)
     else
-        setStatus("Could not equip " .. target .. ". Check your bags, then click Retry.")
+        clearSuggestion()
+        equipSet(target)
     end
 end
 
-local function getSetNames()
+getSetNames = function()
     local names = {}
     for _, id in ipairs(C_EquipmentSet.GetEquipmentSetIDs() or {}) do
         local name = C_EquipmentSet.GetEquipmentSetInfo(id)
@@ -145,11 +283,8 @@ local function createGearButton()
                     if not id then
                         setStatus("Set not found: " .. setName)
                         print("|cff33ff99Forever Gear Switcher:|r Set not found: " .. setName)
-                    elseif C_EquipmentSet.UseEquipmentSet(id) then
-                        setStatus("Equipped: " .. setName)
                     else
-                        setStatus("Could not equip " .. setName .. ". Check your bags.")
-                        print("|cff33ff99Forever Gear Switcher:|r Could not equip " .. setName .. ". Check your bags.")
+                        equipSet(setName)
                     end
                 end)
             end
@@ -163,11 +298,18 @@ local function refreshWindow()
         return
     end
     window.enabled:SetChecked(db.enabled)
+    window.suggestChanges:SetChecked(db.suggestChanges)
     for _, rule in ipairs(rules) do
         window.buttons[rule.key]:SetText(db[rule.key] or "None")
     end
     if not window.zoneName:HasFocus() then
         window.zoneName:SetText(db.zoneName)
+    end
+    if not window.forestZones:HasFocus() then
+        window.forestZones:SetText(db.forestZones)
+    end
+    if not window.wastelandZones:HasFocus() then
+        window.wastelandZones:SetText(db.wastelandZones)
     end
     window.status:SetText(statusText)
 end
@@ -188,7 +330,7 @@ end
 
 local function createWindow()
     local frame = CreateFrame("Frame", "ForeverGearSwitcherWindow", UIParent, "BasicFrameTemplateWithInset")
-    frame:SetSize(420, 345)
+    frame:SetSize(440, 425)
     frame:SetPoint("CENTER")
     frame:SetMovable(true)
     frame:EnableMouse(true)
@@ -210,15 +352,26 @@ local function createWindow()
     end)
     frame.enabled = enabled
 
+    local suggestChanges = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+    suggestChanges:SetPoint("TOPLEFT", 18, -62)
+    local suggestLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    suggestLabel:SetPoint("LEFT", suggestChanges, "RIGHT", 2, 0)
+    suggestLabel:SetText("Suggest set changes (show a popup)")
+    suggestChanges:SetScript("OnClick", function(self)
+        db.suggestChanges = self:GetChecked() and true or false
+        evaluate(true)
+    end)
+    frame.suggestChanges = suggestChanges
+
     local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("TOPLEFT", 22, -72)
+    hint:SetPoint("TOPLEFT", 22, -95)
     hint:SetText("Click a set to cycle choices. Priority is top to bottom.")
 
     frame.buttons = {}
     for index, rule in ipairs(rules) do
         local key = rule.key
         local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        label:SetPoint("TOPLEFT", 24, -85 - index * 30)
+        label:SetPoint("TOPLEFT", 24, -108 - index * 30)
         label:SetText(rule.label)
         local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
         button:SetSize(220, 24)
@@ -230,7 +383,7 @@ local function createWindow()
     end
 
     local zoneLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    zoneLabel:SetPoint("TOPLEFT", 24, -235)
+    zoneLabel:SetPoint("TOPLEFT", 24, -258)
     zoneLabel:SetText("Zone name")
     local zoneName = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
     zoneName:SetSize(210, 24)
@@ -249,8 +402,40 @@ local function createWindow()
     end)
     frame.zoneName = zoneName
 
+    local forestZones = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+    forestZones:SetSize(370, 24)
+    forestZones:SetPoint("TOPLEFT", 24, -305)
+    forestZones:SetAutoFocus(false)
+    forestZones:SetMaxLetters(300)
+    forestZones:SetTextInsets(4, 4, 0, 0)
+    forestZones:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    forestZones:SetScript("OnEditFocusLost", function(self)
+        db.forestZones = self:GetText()
+        evaluate(true)
+    end)
+    local forestLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    forestLabel:SetPoint("BOTTOMLEFT", forestZones, "TOPLEFT", 0, 4)
+    forestLabel:SetText("Additional Forest/Grassland zones (comma-separated)")
+    frame.forestZones = forestZones
+
+    local wastelandZones = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+    wastelandZones:SetSize(370, 24)
+    wastelandZones:SetPoint("TOPLEFT", 24, -350)
+    wastelandZones:SetAutoFocus(false)
+    wastelandZones:SetMaxLetters(300)
+    wastelandZones:SetTextInsets(4, 4, 0, 0)
+    wastelandZones:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    wastelandZones:SetScript("OnEditFocusLost", function(self)
+        db.wastelandZones = self:GetText()
+        evaluate(true)
+    end)
+    local wastelandLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    wastelandLabel:SetPoint("BOTTOMLEFT", wastelandZones, "TOPLEFT", 0, 4)
+    wastelandLabel:SetText("Additional Wasteland zones (comma-separated)")
+    frame.wastelandZones = wastelandZones
+
     local status = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    status:SetPoint("TOPLEFT", 24, -265)
+    status:SetPoint("TOPLEFT", 24, -390)
     status:SetPoint("RIGHT", -24, 0)
     status:SetJustifyH("LEFT")
     frame.status = status
@@ -280,6 +465,9 @@ events:SetScript("OnEvent", function(_, event, name)
         db = ForeverGearSwitcherDB
         db.enabled = db.enabled == true
         db.zoneName = type(db.zoneName) == "string" and db.zoneName or ""
+        db.suggestChanges = db.suggestChanges == true
+        db.forestZones = type(db.forestZones) == "string" and db.forestZones or ""
+        db.wastelandZones = type(db.wastelandZones) == "string" and db.wastelandZones or ""
         db.buttonLocked = db.buttonLocked ~= false
         db.buttonX = type(db.buttonX) == "number" and db.buttonX or 0
         db.buttonY = type(db.buttonY) == "number" and db.buttonY or 100
