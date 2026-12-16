@@ -8,6 +8,11 @@ local elapsedTime = 0
 local suggestionPopup
 local pendingSuggestion
 local getSetNames
+local biomeCacheValid
+local biomeCacheZone
+local biomeCacheSet
+local biomeCacheType
+local biomeCacheItem
 
 local rules = {
     { key = "swimming", label = "Swimming" },
@@ -44,6 +49,9 @@ end
 
 local function getBiomeTarget()
     local zone = GetRealZoneText()
+    if biomeCacheValid and biomeCacheZone == zone then
+        return biomeCacheSet, biomeCacheType, biomeCacheItem
+    end
     local biomes = {}
     for biome, enabled in pairs(biomeZones[zone] or {}) do
         biomes[biome] = enabled
@@ -58,6 +66,9 @@ local function getBiomeTarget()
         end
     end
     if not next(biomes) then
+        biomeCacheValid = true
+        biomeCacheZone = zone
+        biomeCacheSet, biomeCacheType, biomeCacheItem = nil, nil, nil
         return nil
     end
 
@@ -65,19 +76,27 @@ local function getBiomeTarget()
     for _, name in ipairs(names) do
         local id = C_EquipmentSet.GetEquipmentSetID(name)
         if id then
-            local itemIDs = C_EquipmentSet.GetItemIDs(id) or {}
-            for _, itemID in pairs(itemIDs) do
-                local matchedBiomes = biomeItems[itemID]
-                if matchedBiomes then
-                    for biome in pairs(biomes) do
-                        if matchedBiomes[biome] then
-                            return name, biome
-                        end
+            local itemIDs = {}
+            for _, itemID in pairs(C_EquipmentSet.GetItemIDs(id) or {}) do
+                itemIDs[#itemIDs + 1] = itemID
+            end
+            table.sort(itemIDs)
+            for _, biome in ipairs({ "forest", "wasteland" }) do
+                for _, itemID in ipairs(itemIDs) do
+                    local matchedBiomes = biomeItems[itemID]
+                    if biomes[biome] and matchedBiomes and matchedBiomes[biome] then
+                        biomeCacheValid = true
+                        biomeCacheZone = zone
+                        biomeCacheSet, biomeCacheType, biomeCacheItem = name, biome, matchedBiomes[biome]
+                        return biomeCacheSet, biomeCacheType, biomeCacheItem
                     end
                 end
             end
         end
     end
+    biomeCacheValid = true
+    biomeCacheZone = zone
+    biomeCacheSet, biomeCacheType, biomeCacheItem = nil, nil, nil
 end
 
 local function getTarget()
@@ -93,9 +112,9 @@ local function getTarget()
     if db.zone and db.zoneName ~= "" and GetRealZoneText() == db.zoneName then
         return db.zone, nil, "configured"
     end
-    local biomeSet, biome = getBiomeTarget()
+    local biomeSet, biome, itemName = getBiomeTarget()
     if biomeSet then
-        return biomeSet, biome, "biome"
+        return biomeSet, biome, "biome", itemName
     end
     if db.default then
         return db.default, nil, "default"
@@ -128,7 +147,7 @@ local function equipSet(name)
     return false
 end
 
-local function showSuggestion(name, biome)
+local function showSuggestion(name, biome, itemName, targetType)
     if not suggestionPopup then
         local popup = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
         popup:SetSize(360, 140)
@@ -156,7 +175,12 @@ local function showSuggestion(name, biome)
             local target = pendingSuggestion
             clearSuggestion()
             if target then
-                equipSet(target)
+                local currentTarget = getTarget()
+                if currentTarget == target then
+                    equipSet(target)
+                else
+                    setStatus("Suggestion expired because the current gear rule changed.")
+                end
             end
         end)
         local dismiss = CreateFrame("Button", nil, popup, "UIPanelButtonTemplate")
@@ -169,7 +193,11 @@ local function showSuggestion(name, biome)
     end
     pendingSuggestion = name
     suggestionPopup.title:SetText("Suggested gear change")
-    suggestionPopup.message:SetText(name .. " contains gear recommended for " .. biome .. " areas.")
+    if targetType == "biome" then
+        suggestionPopup.message:SetText(name .. " contains " .. itemName .. ", recommended for " .. biome .. " areas.")
+    else
+        suggestionPopup.message:SetText("Equip " .. name .. " for " .. biome .. "?")
+    end
     suggestionPopup:Show()
 end
 
@@ -177,11 +205,16 @@ local function evaluate(force)
     if not db then
         return
     end
-    local target, message, targetType = getTarget()
-    if not force and target == lastTarget then
+    local target, message, targetType, itemName = getTarget()
+    local targetKey = table.concat({
+        tostring(target or ""),
+        tostring(targetType or ""),
+        tostring(message or ""),
+    }, "\31")
+    if not force and targetKey == lastTarget then
         return
     end
-    lastTarget = target
+    lastTarget = targetKey
     if not target then
         clearSuggestion()
         setStatus(message)
@@ -201,7 +234,7 @@ local function evaluate(force)
         clearSuggestion()
         setStatus("Active: " .. target)
     elseif db.suggestChanges then
-        showSuggestion(target, targetType == "biome" and message or GetRealZoneText())
+        showSuggestion(target, targetType == "biome" and message or GetRealZoneText(), itemName, targetType)
         setStatus("Suggested: " .. target)
     else
         clearSuggestion()
@@ -411,6 +444,7 @@ local function createWindow()
     forestZones:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     forestZones:SetScript("OnEditFocusLost", function(self)
         db.forestZones = self:GetText()
+        biomeCacheValid = false
         evaluate(true)
     end)
     local forestLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -427,6 +461,7 @@ local function createWindow()
     wastelandZones:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     wastelandZones:SetScript("OnEditFocusLost", function(self)
         db.wastelandZones = self:GetText()
+        biomeCacheValid = false
         evaluate(true)
     end)
     local wastelandLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -491,6 +526,9 @@ events:SetScript("OnEvent", function(_, event, name)
         end
         events:UnregisterEvent("ADDON_LOADED")
     elseif db then
+        if event == "EQUIPMENT_SETS_CHANGED" then
+            biomeCacheValid = false
+        end
         refreshWindow()
         evaluate(true)
     end

@@ -25,7 +25,7 @@ The button starts locked. Right-click it to unlock or lock it, and drag it with 
 
 ## Biome gear suggestions
 
-The addon includes a small starter catalogue for Forest/Grassland and Wasteland areas. It checks the item IDs in saved Equipment Manager sets, then recommends a set containing a matching item when you enter a seeded zone. The starter items are Rune of the Guard Captain (19120) and Jewel of the Guard Captain (270225) for Forest/Grassland, and Wastewanderer Rations (277950) for Wasteland. Seeded zones include Elwynn Forest, Ashenvale, Mulgore, Westfall, Redridge Mountains, Badlands, Blasted Lands, Desolace, Durotar, and Silithus.
+The addon includes a small starter catalogue for Forest/Grassland and Wasteland areas. It checks the item IDs in saved Equipment Manager sets, then recommends a set containing a matching item when you enter a seeded zone. The starter trinkets are Rune of the Guard Captain (19120) and Jewel of the Guard Captain (270225) for Forest/Grassland, and Wastewanderer Rations (277950) for Wasteland. Seeded zones include Elwynn Forest, Ashenvale, Mulgore, Westfall, Redridge Mountains, Badlands, Blasted Lands, Desolace, Durotar, and Silithus.
 
 In `/fgs`, enable **Suggest set changes (show a popup)** to confirm a matching gear change instead of having automatic rules equip it immediately. Equip applies the suggested set; Dismiss leaves your gear unchanged. The setting affects automatic and biome-driven changes, not manual choices from the Gear button. Suggestions are deferred during combat. With suggestions off, matching sets are equipped automatically as usual.
 
