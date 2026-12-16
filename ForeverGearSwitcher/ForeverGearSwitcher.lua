@@ -83,6 +83,81 @@ local function getSetNames()
     return names
 end
 
+local function createGearButton()
+    local button = CreateFrame("Button", "ForeverGearSwitcherButton", UIParent, "UIPanelButtonTemplate")
+    button:SetSize(64, 28)
+    button:SetPoint("CENTER", UIParent, "CENTER", db.buttonX, db.buttonY)
+    button:SetText("Gear")
+    button:SetMovable(true)
+    button:SetClampedToScreen(true)
+    button:RegisterForDrag("LeftButton")
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    button:SetScript("OnDragStart", function(self)
+        if not db.buttonLocked then
+            self:StartMoving()
+            self.isMoving = true
+        end
+    end)
+    button:SetScript("OnDragStop", function(self)
+        if not self.isMoving then
+            return
+        end
+        self:StopMovingOrSizing()
+        self.isMoving = false
+        local x, y = self:GetCenter()
+        local parentX, parentY = UIParent:GetCenter()
+        if x and y and parentX and parentY then
+            db.buttonX, db.buttonY = x - parentX, y - parentY
+            self:ClearAllPoints()
+            self:SetPoint("CENTER", UIParent, "CENTER", db.buttonX, db.buttonY)
+        end
+    end)
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Forever Gear Switcher")
+        GameTooltip:AddLine("Left-click: equipment sets", 1, 1, 1)
+        GameTooltip:AddLine("Right-click: lock or unlock; drag when unlocked", 1, 1, 1)
+        GameTooltip:AddLine(db.buttonLocked and "Locked" or "Unlocked", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    button:SetScript("OnClick", function(self, mouseButton)
+        if mouseButton == "RightButton" then
+            db.buttonLocked = not db.buttonLocked
+            GameTooltip:Hide()
+            return
+        end
+        MenuUtil.CreateContextMenu(self, function(_, menu)
+            menu:CreateTitle("Equipment sets")
+            local names = getSetNames()
+            if #names == 0 then
+                menu:CreateTitle("No equipment sets")
+            end
+            for _, name in ipairs(names) do
+                local setName = name
+                menu:CreateButton(setName, function()
+                    if InCombatLockdown() then
+                        setStatus("Cannot equip a set during combat.")
+                        print("|cff33ff99Forever Gear Switcher:|r Cannot equip a set during combat.")
+                        return
+                    end
+                    local id = C_EquipmentSet.GetEquipmentSetID(setName)
+                    if not id then
+                        setStatus("Set not found: " .. setName)
+                        print("|cff33ff99Forever Gear Switcher:|r Set not found: " .. setName)
+                    elseif C_EquipmentSet.UseEquipmentSet(id) then
+                        setStatus("Equipped: " .. setName)
+                    else
+                        setStatus("Could not equip " .. setName .. ". Check your bags.")
+                        print("|cff33ff99Forever Gear Switcher:|r Could not equip " .. setName .. ". Check your bags.")
+                    end
+                end)
+            end
+        end)
+    end)
+    return button
+end
+
 local function refreshWindow()
     if not window then
         return
@@ -205,11 +280,15 @@ events:SetScript("OnEvent", function(_, event, name)
         db = ForeverGearSwitcherDB
         db.enabled = db.enabled == true
         db.zoneName = type(db.zoneName) == "string" and db.zoneName or ""
+        db.buttonLocked = db.buttonLocked ~= false
+        db.buttonX = type(db.buttonX) == "number" and db.buttonX or 0
+        db.buttonY = type(db.buttonY) == "number" and db.buttonY or 100
         for _, rule in ipairs(rules) do
             if type(db[rule.key]) ~= "string" or db[rule.key] == "" then
                 db[rule.key] = nil
             end
         end
+        createGearButton()
         SLASH_FOREVERGEARSWITCHER1 = "/fgs"
         SlashCmdList.FOREVERGEARSWITCHER = function()
             if not window then

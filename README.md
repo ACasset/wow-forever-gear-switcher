@@ -16,3 +16,9 @@ Copy the `ForeverGearSwitcher` folder into your Forever client's `Interface/AddO
 The first configured matching rule wins: swimming, mounted, zone, then default. A rule set to **None** is skipped. If no rule matches, current gear is left alone; the addon does not remember or restore your previous gear automatically. Settings are saved per character.
 
 Equipment cannot be switched during combat. The addon applies the currently matching set after combat ends, rather than replaying old changes. If a set is missing or cannot be equipped, check its name and items in your bags, then click **Retry**. Renaming or deleting an equipment set requires selecting it again. The addon checks swimming and mounting at most twice per second and does not continually retry a failed switch.
+
+## Quick gear button
+
+The **Gear** button shows all current Equipment Manager sets; left-click it and select a set to equip it. Open the menu again after adding, renaming, or deleting a set to refresh the list. Manual selection is unavailable in combat and is not queued. Automatic rules can equip another set when conditions change.
+
+The button starts locked. Right-click it to unlock or lock it, and drag it with the left mouse button while unlocked. Its position and lock state are saved per character.
