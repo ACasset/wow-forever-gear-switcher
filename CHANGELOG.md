@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add a GitHub Actions workflow triggered by pushed tags to package only the `ForeverGearSwitcher/` folder as `ForeverGearSwitcher-<tag>.zip` and upload it as a downloadable artifact.
+- Correct release documentation to describe tag-based packaging without CurseForge publishing.
+
 ## 1.2.1
 
 - Prevent repeated gear requests when battleground entry or equipment changes send multiple notifications for the same match.
