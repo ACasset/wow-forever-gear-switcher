@@ -499,6 +499,7 @@ refreshWindow = function()
     window.enabled:SetChecked(db.enabled)
     window.suggestChanges:SetChecked(db.suggestChanges)
     window.showSetIcons:SetChecked(db.showSetIcons)
+    window.buttonLocked:SetChecked(db.buttonLocked)
     local directionLabels = { UP = "Up", DOWN = "Down", LEFT = "Left", RIGHT = "Right" }
     window.buttonDirection:SetText("Set list: " .. (directionLabels[db.buttonDirection] or "Up"))
     for _, rule in ipairs(rules) do
@@ -773,6 +774,16 @@ createWindow = function()
         end)
     end)
     frame.buttonDirection = buttonDirection
+
+    local buttonLocked = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+    buttonLocked:SetPoint("TOPRIGHT", -22, -72)
+    local lockLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    lockLabel:SetPoint("RIGHT", buttonLocked, "LEFT", -2, 0)
+    lockLabel:SetText("Lock floating button")
+    buttonLocked:SetScript("OnClick", function(self)
+        db.buttonLocked = self:GetChecked() and true or false
+    end)
+    frame.buttonLocked = buttonLocked
 
     local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOPLEFT", 22, -117)

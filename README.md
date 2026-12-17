@@ -21,7 +21,7 @@ Equipment cannot be switched during combat. The addon applies the currently matc
 
 The floating button uses the native Equipment Manager gear icon. Left-click it to fan out the saved set icons in your chosen direction (up, down, left, or right); click a set to equip it or the settings icon to open configuration. Use **Reorder floating set list** in settings to change the addon's displayed order. This does not reorder Blizzard's own Equipment Manager panel. The list refreshes when equipment sets change. Manual selection is unavailable in combat and is not queued. Automatic rules can equip another set when conditions change.
 
-The button starts locked. Middle-click it to unlock or lock it, and drag it with the left mouse button while unlocked. Its position, lock state, list direction, and set order are saved per character.
+The button starts locked. Middle-click it or use the lock checkbox in settings to unlock or lock it, then drag with the left mouse button while unlocked. Its position, lock state, list direction, and set order are saved per character.
 
 Enable **Show equipment set icons in menus** in `/fgs` to show saved set icons in rule dropdowns. The floating set list always uses each set's saved icon.
 
