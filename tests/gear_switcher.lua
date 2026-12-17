@@ -109,13 +109,16 @@ end
 local db = {
     enabled = true, zone = "Travel", zoneName = "Old Zone",
     forestZones = " Other, Old Zone, ", wastelandZones = "Old Zone, Elwynn Forest",
-    buttonX = 15, buttonY = -26,
+    buttonX = 15, buttonY = -26, default = "Dunes", suggestChangesByRule = { default = true },
+    ruleOrder = { "default", "zone", "swimming", "mounted", "primarySpec", "secondarySpec" },
 }
 local events = loadAddon(db)
 assert(db.selectedZones["Old Zone"] and db.biomeOverrides.Other.forest)
 assert(db.biomeOverrides["Old Zone"].forest and db.biomeOverrides["Old Zone"].wasteland)
 assert(db.biomeOverrides["Elwynn Forest"].forest and db.biomeOverrides["Elwynn Forest"].wasteland)
 assert(not db.zoneName and not db.forestZones and not db.wastelandZones)
+assert(not db.default and db.suggestChangesByRule.default == nil)
+assert(table.concat(db.ruleOrder, ",") == "zone,swimming,mounted,primarySpec,secondarySpec")
 events:fire("OnUpdate", 0.5)
 assert(equipped == 1)
 subzone = "Gadgetzan"
@@ -135,6 +138,7 @@ gear:click("RightButton")
 local settings = ForeverGearSwitcherWindow
 gear:click("LeftButton")
 local quick = find("itemName", "Dunes")
+for _, frame in ipairs(frames) do assert(frame.itemName ~= "Settings") end
 assert(quick.icon.shown and not quick.label.shown)
 settings.buttonDisplay:click()
 choices["Names only"]()
@@ -187,14 +191,14 @@ order.scroll.hovered = true
 drag(order.rows[1], order.rows[3])
 assert(table.concat(db.setOrder, ",") == "Forest,Travel,Dunes" and equipped == 2)
 order:Hide()
-drag(settings.rows.default, settings.rows.mounted)
-assert(table.concat(db.ruleOrder, ",") == "swimming,default,mounted,zone,primarySpec,secondarySpec")
-settings.rows.default.dropdown:click()
+drag(settings.rows.secondarySpec, settings.rows.mounted)
+assert(table.concat(db.ruleOrder, ",") == "zone,swimming,secondarySpec,mounted,primarySpec")
+settings.rows.secondarySpec.dropdown:click()
 choices["|T3:16:16|t Travel"]()
-assert(equipped == 3)
+assert(db.secondarySpec == "Travel")
 loadAddon(db)
 assert(db.biomeOverrides.Tanaris.forest and db.floatingButton and db.buttonDisplay == "BOTH")
-assert(db.ruleOrder[2] == "default" and db.setOrder[1] == "Forest")
+assert(db.ruleOrder[3] == "secondarySpec" and db.setOrder[1] == "Forest")
 local fresh = {}
 loadAddon(fresh)
 assert(ForeverGearSwitcherButton.parent == Minimap and not next(fresh.biomeOverrides))

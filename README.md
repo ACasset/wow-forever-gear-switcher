@@ -11,9 +11,9 @@ Copy the `ForeverGearSwitcher` folder into your Forever client's `Interface/AddO
 1. Create equipment sets in the game's Equipment Manager first.
 2. Type `/fgs` or right-click the gear button on the minimap to open settings. Use each dropdown to choose an equipment set or **None**.
 3. Click **Zones** on the **Zone** row and check the locations where you want that set. Click a location's name to edit its biomes separately.
-4. Choose a default set if you want to return to it after leaving a condition, then enable automatic switching.
+4. Choose sets for **Primary spec** and **Secondary spec** to cover everyday play, then enable automatic switching.
 
-The first matching rule wins. Drag a rule name onto another row to change its priority. Each rule can inherit the global suggestion setting or override it. **Primary spec** and **Secondary spec** use the active talent group. **None** skips a configured set, but the **Zone** rule can still match items. If no rule matches, the addon leaves your current gear alone rather than restoring previous gear.
+The first matching rule wins. Drag a rule name onto another row to change its priority. Each rule can inherit the global suggestion setting or override it. **Primary spec** and **Secondary spec** use the active talent group, so one of them applies whenever no earlier rule matches. **None** skips a configured set, but the **Zone** rule can still match items. If no rule matches, the addon leaves your current gear alone rather than restoring previous gear.
 
 Equipment cannot be switched during combat. The addon applies the currently matching set after combat ends, rather than replaying old changes. If a set is missing or cannot be equipped, check its name and items in your bags, then click **Retry**. Renaming or deleting an equipment set requires selecting it again. The addon checks swimming and mounting at most twice per second and does not continually retry a failed switch.
 
@@ -23,7 +23,7 @@ Drag the gear button around the minimap, or enable **Use floating button instead
 
 Left-click either button to open or close the quick list. Choose **Icons only**, **Names only**, or **Icons and names** and a preferred direction in settings. The list flips or wraps near screen edges. **Show set icons in rule menus** controls the rule dropdowns separately.
 
-Click a set to equip it or **Settings** to configure the addon. Manual selection is unavailable in combat and is not queued. Use **Reorder quick set list** and drag a set to its new position. This also changes which matching set wins for biome and zone items, but doesn't reorder Blizzard's Equipment Manager.
+Click a set to equip it; right-click the gear button to open settings. Manual selection is unavailable in combat and is not queued. Use **Reorder quick set list** and drag a set to its new position. This also changes which matching set wins for biome and zone items, but doesn't reorder Blizzard's Equipment Manager.
 
 ## Biome and zone-item suggestions
 

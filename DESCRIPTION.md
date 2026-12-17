@@ -10,7 +10,7 @@ Forever Gear Switcher equips a saved gear set while swimming or mounted and can 
 - Select multiple locations for the Zone rule and customize their biome memberships
 - Drag and drop rules to prioritize them, including Primary spec and Secondary spec
 - Choose automatic or confirmation-popup behavior globally or per rule
-- Return to a default set when no rule matches
+- Fall back to your active spec's set when nothing else matches
 - Use a minimap or floating button for quick manual switching
 - Show icons, names, or both and drag sets into your preferred order
 - Save button positions, lock state and preferences per character

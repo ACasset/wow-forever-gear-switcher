@@ -27,7 +27,6 @@ local rules = {
     { key = "zone", label = "Zone" },
     { key = "primarySpec", label = "Primary spec" },
     { key = "secondarySpec", label = "Secondary spec" },
-    { key = "default", label = "Default" },
 }
 local ruleByKey = {}
 for _, rule in ipairs(rules) do
@@ -175,8 +174,6 @@ local function getTarget()
             return db.primarySpec, "Primary specialization", "spec", nil, key
         elseif key == "secondarySpec" and db.secondarySpec and getActiveTalentGroup() == 2 then
             return db.secondarySpec, "Secondary specialization", "spec", nil, key
-        elseif key == "default" and db.default then
-            return db.default, "Default rule", "default", nil, key
         end
     end
     return nil, "No matching set. Your current gear is unchanged.", nil, nil, "none"
@@ -263,10 +260,8 @@ local function showSuggestion(name, context, itemName, targetType, contextKey)
             prompt = "Equip " .. name .. " while swimming?"
         elseif targetType == "configured" then
             prompt = "Equip " .. name .. " in " .. context .. "?"
-        elseif targetType == "spec" then
-            prompt = "Equip " .. name .. " for your " .. context .. "?"
         else
-            prompt = "Equip " .. name .. " as your default set?"
+            prompt = "Equip " .. name .. " for your " .. context .. "?"
         end
         suggestionPopup.message:SetText(prompt)
     end
@@ -384,7 +379,11 @@ local function showSetMenu()
         setMenu:SetClampedToScreen(true)
     end
     local names = getSetNames()
-    local count = #names + 1
+    local count = #names
+    if count == 0 then
+        setStatus("No equipment sets. Create one in the Equipment Manager.")
+        return
+    end
     local icons, labels = db.buttonDisplay ~= "NAMES", db.buttonDisplay ~= "ICONS"
     local width = labels and (icons and 182 or 152) or 38
     local height = 38
@@ -460,7 +459,6 @@ local function showSetMenu()
             equipSet(setName)
         end)
     end
-    showButton(count, "Settings", gearTexture, showSettings)
     for i = count + 1, #quickSetButtons do
         quickSetButtons[i]:Hide()
     end
@@ -1029,6 +1027,9 @@ events:SetScript("OnEvent", function(_, event, name)
             end
         end
         db.ruleOrder = validOrder
+        -- 1.2.0 removed the Default rule; primary and secondary spec rules cover every state it could reach.
+        db.default = nil
+        db.suggestChangesByRule.default = nil
         for _, rule in ipairs(rules) do
             if type(db[rule.key]) ~= "string" or db[rule.key] == "" then
                 db[rule.key] = nil
