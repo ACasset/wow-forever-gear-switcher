@@ -1,6 +1,6 @@
 # Forever Gear Switcher
 
-A lightweight World of Warcraft: Forever addon that switches Blizzard Equipment Manager sets when you swim, mount, or enter a chosen zone.
+A lightweight World of Warcraft: Forever addon that switches Blizzard Equipment Manager sets when you swim, mount, change talent groups, or enter a zone or biome.
 
 ## Install
 
@@ -9,29 +9,35 @@ Copy the `ForeverGearSwitcher` folder into your Forever client's `Interface/AddO
 ## Configure
 
 1. Create equipment sets in the game's Equipment Manager first.
-2. Type `/fgs` or right-click the floating gear button to open settings. Use each dropdown to choose an equipment set or **None**.
-3. Optionally enter the exact, localized main zone name shown by the game and press Enter. This matches the main zone, not subzones or terrain types.
+2. Type `/fgs` or right-click the gear button on the minimap to open settings. Use each dropdown to choose an equipment set or **None**.
+3. Click **Zones** on the **Zone** row and check the locations where you want that set. Click a location's name to edit its biomes separately.
 4. Choose a default set if you want to return to it after leaving a condition, then enable automatic switching.
 
-The first matching rule in the displayed order wins. Use the up/down arrows to change rule priority; the order is saved per character. Each rule can inherit the global Ask/Auto setting or override it individually. **Primary spec** and **Secondary spec** rules use the active talent group and switch (or ask) when that group becomes active. A rule set to **None** is skipped. If no rule matches, current gear is left alone; the addon does not remember or restore your previous gear automatically.
+The first matching rule wins. Drag a rule name onto another row to change its priority. Each rule can inherit the global suggestion setting or override it. **Primary spec** and **Secondary spec** use the active talent group. **None** skips a configured set, but the **Zone** rule can still match items. If no rule matches, the addon leaves your current gear alone rather than restoring previous gear.
 
 Equipment cannot be switched during combat. The addon applies the currently matching set after combat ends, rather than replaying old changes. If a set is missing or cannot be equipped, check its name and items in your bags, then click **Retry**. Renaming or deleting an equipment set requires selecting it again. The addon checks swimming and mounting at most twice per second and does not continually retry a failed switch.
 
 ## Quick gear button
 
-The floating button uses the native Equipment Manager gear icon. Left-click it to fan out the saved set icons in your chosen direction (up, down, left, or right); click a set to equip it or the settings icon to open configuration. Use **Reorder floating set list** in settings to change the addon's displayed order. This does not reorder Blizzard's own Equipment Manager panel. The list refreshes when equipment sets change. Manual selection is unavailable in combat and is not queued. Automatic rules can equip another set when conditions change.
+Drag the gear button around the minimap, or enable **Use floating button instead of minimap** in `/fgs`. The floating button starts locked. Middle-click it or use **Lock floating button** to change the lock state, then drag while unlocked. The checkbox updates immediately. Both positions and your settings are saved per character.
 
-The button starts locked. Middle-click it or use the lock checkbox in settings to unlock or lock it, then drag with the left mouse button while unlocked. Its position, lock state, list direction, and set order are saved per character.
+Left-click either button to open or close the quick list. Choose **Icons only**, **Names only**, or **Icons and names** and a preferred direction in settings. The list flips or wraps near screen edges. **Show set icons in rule menus** controls the rule dropdowns separately.
 
-Enable **Show equipment set icons in menus** in `/fgs` to show saved set icons in rule dropdowns. The floating set list always uses each set's saved icon.
+Click a set to equip it or **Settings** to configure the addon. Manual selection is unavailable in combat and is not queued. Use **Reorder quick set list** and drag a set to its new position. This also changes which matching set wins for biome and zone items, but doesn't reorder Blizzard's Equipment Manager.
 
 ## Biome and zone-item suggestions
 
-The addon includes a starter catalogue for Forest/Grassland and Wasteland areas, including Tanaris and Thousand Needles, plus zone-specific items such as Stormpike/Frostwolf Insignias in Alterac Valley and Argent Dawn trinkets in the Plaguelands and related dungeons. PvP Insignias are also recognized in Alterac Valley, Arathi Basin, Darkspear Islands, and Warsong Gulch. It checks item IDs in saved Equipment Manager sets, then recommends a matching set when you enter a supported zone. Biome zone and item data, along with other zone-specific items, are maintained in `ForeverGearSwitcher/ZoneData.lua`.
+**Zones and biomes** includes all 97 locations classified by the [WoW Forever biome guide](https://wowforever.be/fr/guides/biomes/), plus Barrow Deeps and Hyjal Summit, which have no published assignments yet. Any location can have zero or more of the ten biomes, including Volcanic. For example, Westfall starts with both Forest and Grassland and Wasteland. Changes apply immediately. **Restore zone biomes** resets just the displayed location.
+
+The configured **Zone** set takes precedence for checked locations. Otherwise, the addon checks item IDs in saved sets, using the recognized subzone's biomes (for example, Gadgetzan) or the main zone's biomes. It also recognizes zone-specific items such as Alterac Valley insignias and Argent Dawn trinkets. Unchecking a zone only removes its explicit set assignment.
 
 Use **Suggest set changes (show a popup)** as the default behavior for all rules, then override each rule with its **Default**, **Suggest**, or **Auto** button. The popup identifies the trigger (for example, “Equip [set] while mounted?”); biome and zone-item suggestions name the matching item and zone. Equip applies the suggested set; Dismiss leaves your gear unchanged. Manual choices from the gear button always equip immediately. Suggestions are deferred during combat.
 
-Zone matching uses the exact localized main-zone name returned by the client. Add other biome zone names, separated by commas, in the Forest/Grassland or Wasteland fields. Item detection uses an intentionally small starter item-ID catalogue; it is not a full database of every conditional item. Unknown items and zones aren't guessed, and adding more supported zones or item IDs requires extending `ForeverGearSwitcher/ZoneData.lua`.
+Names must match the client's zone text. The guide uses English names; the picker also includes your current main zone and automatically imports previous zone names and comma-separated additions, including localized names. The catalogue in `ForeverGearSwitcher/ZoneData.lua` uses the guide's linked biome item IDs, not every possible item variant.
+
+## Local checks
+
+Run `lua5.1 tests/gear_switcher.lua` from the repository root to exercise the addon with mocked game APIs.
 
 ## Release packaging and CurseForge publishing
 

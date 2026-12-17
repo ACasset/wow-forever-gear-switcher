@@ -12,13 +12,14 @@ local createWindow
 local refreshWindow
 local setOrderWindow
 local refreshSetOrderPopup
-local zoneItemCacheValid
-local zoneItemCacheZone
-local zoneItemCacheSet
-local zoneItemCacheType
-local zoneItemCacheName
-local floatingSetButtons = {}
-local floatingSetMenuOpen = false
+local zoneWindow
+local gearButton
+local setMenu
+local zoneItemCache
+local quickSetButtons = {}
+local directionLabels = { UP = "Up", DOWN = "Down", LEFT = "Left", RIGHT = "Right" }
+local displayLabels = { ICONS = "Icons only", NAMES = "Names only", BOTH = "Icons and names" }
+local gearTexture = "Interface/PaperDollInfoFrame/UI-GearManager-Button"
 
 local rules = {
     { key = "swimming", label = "Swimming" },
@@ -51,33 +52,57 @@ local function getActiveTalentGroup()
     end
 end
 
-local function getZoneItemTarget()
-    local zone = GetRealZoneText()
-    if zoneItemCacheValid and zoneItemCacheZone == zone then
-        return zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName
+local function getBiomes(zone)
+    return db.biomeOverrides[zone] or zoneData.biomeZones[zone]
+end
+
+local function editableBiomes(zone)
+    if not db.biomeOverrides[zone] then
+        local copy = {}
+        for key, enabled in pairs(zoneData.biomeZones[zone] or {}) do
+            copy[key] = enabled
+        end
+        db.biomeOverrides[zone] = copy
     end
-    local biomes = {}
-    for biome, enabled in pairs(zoneData.biomeZones[zone] or {}) do
-        biomes[biome] = enabled
+    return db.biomeOverrides[zone]
+end
+
+local function migrateZones()
+    db.selectedZones = type(db.selectedZones) == "table" and db.selectedZones or {}
+    db.biomeOverrides = type(db.biomeOverrides) == "table" and db.biomeOverrides or {}
+    if type(db.zoneName) == "string" and db.zoneName ~= "" then
+        db.selectedZones[db.zoneName] = true
     end
+    db.zoneName = nil
     for biome, field in pairs({ forest = "forestZones", wasteland = "wastelandZones" }) do
-        for entry in (db[field] .. ","):gmatch("(.-),") do
-            entry = entry:match("^%s*(.-)%s*$")
-            if entry ~= "" and entry == zone then
-                biomes = biomes or {}
-                biomes[biome] = true
+        if type(db[field]) == "string" then
+            for entry in db[field]:gmatch("[^,]+") do
+                local zone = entry:match("^%s*(.-)%s*$")
+                if zone ~= "" then
+                    editableBiomes(zone)[biome] = true
+                end
             end
         end
+        db[field] = nil
     end
+end
+
+local function currentArea(zone)
+    local subzone = GetSubZoneText()
+    if subzone and subzone ~= "" and (getBiomes(subzone) or db.selectedZones[subzone]) then
+        return subzone
+    end
+    return zone
+end
+
+local function findZoneItemTarget(zone, area)
+    local biomes = getBiomes(area)
     local matchedZoneItems = zoneData.zoneItems[zone]
     local matchedBattlegroundItems = zoneData.battlegroundZones[zone] and zoneData.battlegroundItems
-    if not next(biomes) then
+    if biomes and not next(biomes) then
         biomes = nil
     end
     if not biomes and not matchedZoneItems and not matchedBattlegroundItems then
-        zoneItemCacheValid = true
-        zoneItemCacheZone = zone
-        zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName = nil, nil, nil
         return nil
     end
 
@@ -91,15 +116,13 @@ local function getZoneItemTarget()
             end
             table.sort(itemIDs)
             if biomes then
-                for _, biome in ipairs({ "forest", "wasteland" }) do
-                    for _, itemID in ipairs(itemIDs) do
-                        local matchedBiomes = zoneData.biomeItems[itemID]
-                        if biomes[biome] and matchedBiomes and matchedBiomes[biome] then
-                            zoneItemCacheValid = true
-                            zoneItemCacheZone = zone
-                            zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName =
-                                name, "biome", matchedBiomes[biome]
-                            return zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName
+                for _, biome in ipairs(zoneData.biomes) do
+                    if biomes[biome.key] then
+                        for _, itemID in ipairs(itemIDs) do
+                            local matchedBiomes = zoneData.biomeItems[itemID]
+                            if matchedBiomes and matchedBiomes[biome.key] then
+                                return name, "biome", matchedBiomes[biome.key]
+                            end
                         end
                     end
                 end
@@ -108,18 +131,19 @@ local function getZoneItemTarget()
                 local itemName = (matchedZoneItems and matchedZoneItems[itemID])
                     or (matchedBattlegroundItems and matchedBattlegroundItems[itemID])
                 if itemName then
-                    zoneItemCacheValid = true
-                    zoneItemCacheZone = zone
-                    zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName =
-                        name, "zone", itemName
-                    return zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName
+                    return name, "zone", itemName
                 end
             end
         end
     end
-    zoneItemCacheValid = true
-    zoneItemCacheZone = zone
-    zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName = nil, nil, nil
+end
+
+local function getZoneItemTarget(zone, area)
+    if not zoneItemCache or zoneItemCache.zone ~= zone or zoneItemCache.area ~= area then
+        local name, kind, item = findZoneItemTarget(zone, area)
+        zoneItemCache = { zone = zone, area = area, name = name, kind = kind, item = item }
+    end
+    return zoneItemCache.name, zoneItemCache.kind, zoneItemCache.item
 end
 
 local function getTarget()
@@ -133,12 +157,15 @@ local function getTarget()
             return db.mounted, "Mounted", "mounted", nil, key
         elseif key == "zone" then
             local zone = GetRealZoneText()
-            if db.zone and db.zoneName ~= "" and zone == db.zoneName then
-                return db.zone, zone, "configured", nil, key .. ":" .. zone
+            local area = currentArea(zone)
+            if db.zone and (db.selectedZones[area] or db.selectedZones[zone]) then
+                local selected = db.selectedZones[area] and area or zone
+                return db.zone, selected, "configured", nil, key .. ":" .. selected
             end
-            local itemSet, itemType, itemName = getZoneItemTarget()
+            local itemSet, itemType, itemName = getZoneItemTarget(zone, area)
             if itemSet then
-                return itemSet, zone, itemType, itemName, key .. ":" .. zone
+                local context = itemType == "biome" and area or zone
+                return itemSet, context, itemType, itemName, key .. ":" .. context
             end
         elseif key == "primarySpec" and db.primarySpec and getActiveTalentGroup() == 1 then
             return db.primarySpec, "Primary specialization", "spec", nil, key
@@ -251,6 +278,7 @@ local function evaluate(force)
         tostring(target or ""),
         tostring(targetType or ""),
         tostring(message or ""),
+        tostring(itemName or ""),
         tostring(contextKey or ""),
     }, "\31")
     if not force and targetKey == lastTarget then
@@ -319,121 +347,155 @@ getSetNames = function()
     return names
 end
 
-local function addSetMenuButton(menu, name, onClick, iconName)
-    local description = menu:CreateButton(name, onClick)
-    if db.showSetIcons then
-        local id = C_EquipmentSet.GetEquipmentSetID(iconName or name)
-        if id then
-            local _, iconFileID = C_EquipmentSet.GetEquipmentSetInfo(id)
-            if iconFileID then
-                if description.AddInitializer then
-                    description:AddInitializer(function(button)
-                        local icon = button:CreateTexture(nil, "ARTWORK")
-                        icon:SetSize(16, 16)
-                        icon:SetPoint("LEFT", button, "LEFT", 4, 0)
-                        icon:SetTexture(iconFileID or "Interface/Icons/INV_Misc_QuestionMark")
-                        local text = button.fontString or button:GetFontString()
-                        if text then
-                            text:ClearAllPoints()
-                            text:SetPoint("LEFT", icon, "RIGHT", 4, 0)
-                            text:SetPoint("RIGHT", button, "RIGHT", -4, 0)
-                            text:SetJustifyH("LEFT")
-                        end
-                    end)
-                end
-            end
+local function setIcon(name)
+    local id = C_EquipmentSet.GetEquipmentSetID(name)
+    if id then
+        local _, icon = C_EquipmentSet.GetEquipmentSetInfo(id)
+        if icon then
+            return icon
         end
     end
-    return description
+    return "Interface/Icons/INV_Misc_QuestionMark"
 end
 
-local function closeFloatingSetMenu()
-    floatingSetMenuOpen = false
-    for _, menuButton in ipairs(floatingSetButtons) do
-        menuButton:Hide()
+local function closeSetMenu()
+    if setMenu then
+        setMenu:Hide()
     end
 end
 
-local function toggleFloatingSetMenu(anchor)
-    if floatingSetMenuOpen then
-        closeFloatingSetMenu()
-        return
+local function showSettings()
+    closeSetMenu()
+    if not window then
+        window = createWindow()
     end
-    floatingSetMenuOpen = true
+    refreshWindow()
+    window:Show()
+end
+
+local function showSetMenu()
+    if not setMenu then
+        setMenu = CreateFrame("Frame", nil, UIParent)
+        setMenu:SetFrameStrata("HIGH")
+        setMenu:SetClampedToScreen(true)
+    end
     local names = getSetNames()
-    local direction = db.buttonDirection or "UP"
-    local offsets = {
-        UP = { 0, 38 },
-        DOWN = { 0, -38 },
-        LEFT = { -38, 0 },
-        RIGHT = { 38, 0 },
-    }
-    local offset = offsets[direction] or offsets.UP
-    local function showButton(index, label, iconFileID, onClick, isSettings)
-        local menuButton = floatingSetButtons[index]
+    local count = #names + 1
+    local icons, labels = db.buttonDisplay ~= "NAMES", db.buttonDisplay ~= "ICONS"
+    local width = labels and (icons and 182 or 152) or 38
+    local height = 38
+    local direction = db.buttonDirection
+    local vertical = direction == "UP" or direction == "DOWN"
+    local positive = direction == "UP" or direction == "RIGHT"
+    local x, y = gearButton:GetCenter()
+    local scale = gearButton:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local before = (vertical and y or x) * scale
+    local after = (vertical and UIParent:GetHeight() or UIParent:GetWidth()) - before
+    local step = vertical and height or width
+    -- Grow away from the screen edge, wrapping long lists instead of clamping individual buttons.
+    local radius = gearButton:GetWidth() * scale / 2
+    if (positive and after or before) < count * step + radius then
+        positive = after > before
+    end
+    local span = math.max(1, math.min(count, math.floor(((positive and after or before) - radius) / step)))
+    local lines = math.ceil(count / span)
+    setMenu:SetSize((vertical and lines or span) * width, (vertical and span or lines) * height)
+    setMenu:ClearAllPoints()
+    if vertical then
+        setMenu:SetPoint(positive and "BOTTOM" or "TOP", gearButton, positive and "TOP" or "BOTTOM")
+    else
+        setMenu:SetPoint(positive and "LEFT" or "RIGHT", gearButton, positive and "RIGHT" or "LEFT")
+    end
+    local function showButton(index, label, iconFileID, onClick)
+        local menuButton = quickSetButtons[index]
         if not menuButton then
-            menuButton = CreateFrame("Button", nil, UIParent)
-            menuButton:SetSize(34, 34)
-            menuButton:SetClampedToScreen(true)
+            menuButton = CreateFrame("Button", nil, setMenu)
+            menuButton.background = menuButton:CreateTexture(nil, "BACKGROUND")
+            menuButton.background:SetAllPoints()
+            menuButton.background:SetColorTexture(0.055, 0.07, 0.1, 0.93)
             menuButton:SetHighlightTexture("Interface/Buttons/ButtonHilight-Square", "ADD")
             menuButton:GetHighlightTexture():SetAllPoints(menuButton)
             menuButton.icon = menuButton:CreateTexture(nil, "ARTWORK")
             menuButton.icon:SetSize(26, 26)
-            menuButton.icon:SetPoint("CENTER")
             menuButton.label = menuButton:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            menuButton.label:SetAllPoints()
+            menuButton.label:SetWordWrap(false)
             menuButton:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetText(self.itemName)
                 GameTooltip:Show()
             end)
             menuButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
-            floatingSetButtons[index] = menuButton
+            quickSetButtons[index] = menuButton
         end
+        local line, slot = math.floor((index - 1) / span), (index - 1) % span
+        if (vertical and positive) or (not vertical and not positive) then
+            slot = span - 1 - slot
+        end
+        menuButton:SetSize(width - 4, height - 4)
         menuButton:ClearAllPoints()
-        menuButton:SetPoint("CENTER", anchor, "CENTER", offset[1] * index, offset[2] * index)
+        menuButton:SetPoint("TOPLEFT", 2 + (vertical and line or slot) * width,
+            -2 - (vertical and slot or line) * height)
         menuButton.itemName = label
-        if isSettings then
-            menuButton.icon:SetTexture(nil)
-        else
-            menuButton.icon:SetTexture(iconFileID or "Interface/Icons/INV_Misc_QuestionMark")
-        end
-        menuButton.label:SetText(isSettings and "S" or "")
+        menuButton.icon:ClearAllPoints()
+        menuButton.icon:SetPoint(labels and "LEFT" or "CENTER", labels and 4 or 0, 0)
+        menuButton.icon:SetTexture(iconFileID)
+        menuButton.icon:SetShown(icons)
+        menuButton.label:ClearAllPoints()
+        menuButton.label:SetPoint("LEFT", icons and labels and 34 or 4, 0)
+        menuButton.label:SetPoint("RIGHT", -4, 0)
+        menuButton.label:SetText(labels and label or "")
+        menuButton.label:SetShown(labels)
         menuButton:SetScript("OnClick", onClick)
         menuButton:Show()
     end
 
     for index, name in ipairs(names) do
-        local id = C_EquipmentSet.GetEquipmentSetID(name)
-        local iconFileID
-        if id then
-            local _
-            _, iconFileID = C_EquipmentSet.GetEquipmentSetInfo(id)
-        end
         local setName = name
-        showButton(index, setName, iconFileID, function()
-            closeFloatingSetMenu()
+        showButton(index, setName, setIcon(name), function()
+            closeSetMenu()
             equipSet(setName)
         end)
     end
-    showButton(#names + 1, "Forever Gear Switcher settings", nil, function()
-        closeFloatingSetMenu()
-        if not createWindow then
-            return
-        end
-        if not window then
-            window = createWindow()
-        end
-        refreshWindow()
-        window:Show()
-    end, true)
+    showButton(count, "Settings", gearTexture, showSettings)
+    for i = count + 1, #quickSetButtons do
+        quickSetButtons[i]:Hide()
+    end
+    setMenu:Show()
+end
+
+local function positionOnMap()
+    gearButton:ClearAllPoints()
+    gearButton:SetPoint("CENTER", Minimap, "CENTER",
+        math.cos(db.mapAngle) * Minimap:GetWidth() / 2,
+        math.sin(db.mapAngle) * Minimap:GetHeight() / 2)
+end
+
+local function positionGearButton()
+    if db.floatingButton then
+        gearButton:SetParent(UIParent)
+        gearButton:ClearAllPoints()
+        gearButton:SetPoint("CENTER", UIParent, "CENTER", db.buttonX, db.buttonY)
+    else
+        gearButton:SetParent(Minimap)
+        gearButton:SetFrameLevel(Minimap:GetFrameLevel() + 5)
+        positionOnMap()
+    end
+end
+
+local function dragAroundMap()
+    local x, y = GetCursorPosition()
+    local cx, cy = Minimap:GetCenter()
+    local scale = Minimap:GetEffectiveScale()
+    db.mapAngle = math.atan2(y / scale - cy, x / scale - cx)
+    positionOnMap()
 end
 
 local function createGearButton()
     local button = CreateFrame("Button", "ForeverGearSwitcherButton", UIParent)
     button:SetSize(36, 36)
-    button:SetPoint("CENTER", UIParent, "CENTER", db.buttonX, db.buttonY)
-    button:SetNormalTexture("Interface/PaperDollInfoFrame/UI-GearManager-Button")
+    button:SetFrameStrata("MEDIUM")
+    button:SetScript("OnHide", closeSetMenu)
+    button:SetNormalTexture(gearTexture)
     button:SetPushedTexture("Interface/PaperDollInfoFrame/UI-GearManager-Button-Pushed")
     button:SetHighlightTexture("Interface/Buttons/ButtonHilight-Square", "ADD")
     button:GetHighlightTexture():SetAllPoints(button)
@@ -442,23 +504,27 @@ local function createGearButton()
     button:RegisterForDrag("LeftButton")
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
     button:SetScript("OnDragStart", function(self)
-        if not db.buttonLocked then
+        closeSetMenu()
+        if not db.floatingButton then
+            self:SetScript("OnUpdate", dragAroundMap)
+        elseif not db.buttonLocked then
             self:StartMoving()
             self.isMoving = true
         end
     end)
     button:SetScript("OnDragStop", function(self)
+        self:SetScript("OnUpdate", nil)
         if not self.isMoving then
             return
         end
         self:StopMovingOrSizing()
+        self:SetUserPlaced(false)
         self.isMoving = false
         local x, y = self:GetCenter()
         local parentX, parentY = UIParent:GetCenter()
         if x and y and parentX and parentY then
             db.buttonX, db.buttonY = x - parentX, y - parentY
-            self:ClearAllPoints()
-            self:SetPoint("CENTER", UIParent, "CENTER", db.buttonX, db.buttonY)
+            positionGearButton()
         end
     end)
     button:SetScript("OnEnter", function(self)
@@ -466,27 +532,29 @@ local function createGearButton()
         GameTooltip:SetText("Equipment Sets")
         GameTooltip:AddLine("Left-click: equipment sets", 1, 1, 1)
         GameTooltip:AddLine("Right-click: open settings", 1, 1, 1)
-        GameTooltip:AddLine("Middle-click: lock or unlock; drag when unlocked", 1, 1, 1)
-        GameTooltip:AddLine(db.buttonLocked and "Locked" or "Unlocked", 1, 1, 1)
+        if db.floatingButton then
+            GameTooltip:AddLine("Middle-click: lock or unlock; drag when unlocked", 1, 1, 1)
+            GameTooltip:AddLine(db.buttonLocked and "Locked" or "Unlocked", 1, 1, 1)
+        else
+            GameTooltip:AddLine("Drag around the minimap", 1, 1, 1)
+        end
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
     button:SetScript("OnClick", function(self, mouseButton)
         if mouseButton == "MiddleButton" then
-            closeFloatingSetMenu()
-            db.buttonLocked = not db.buttonLocked
-            GameTooltip:Hide()
-            return
-        end
-        if mouseButton == "RightButton" then
-            closeFloatingSetMenu()
-            if not window then
-                window = createWindow()
+            if db.floatingButton then
+                closeSetMenu()
+                db.buttonLocked = not db.buttonLocked
+                refreshWindow()
+                GameTooltip:Hide()
             end
-            refreshWindow()
-            window:Show()
+        elseif mouseButton == "RightButton" then
+            showSettings()
+        elseif setMenu and setMenu:IsShown() then
+            closeSetMenu()
         else
-            toggleFloatingSetMenu(self)
+            showSetMenu()
         end
     end)
     return button
@@ -499,45 +567,25 @@ refreshWindow = function()
     window.enabled:SetChecked(db.enabled)
     window.suggestChanges:SetChecked(db.suggestChanges)
     window.showSetIcons:SetChecked(db.showSetIcons)
+    window.floatingButton:SetChecked(db.floatingButton)
     window.buttonLocked:SetChecked(db.buttonLocked)
-    local directionLabels = { UP = "Up", DOWN = "Down", LEFT = "Left", RIGHT = "Right" }
-    window.buttonDirection:SetText("Set list: " .. (directionLabels[db.buttonDirection] or "Up"))
-    for _, rule in ipairs(rules) do
-        window.buttons[rule.key]:SetText((db[rule.key] or "None") .. "  ▼")
-        local mode = db.suggestChangesByRule[rule.key]
-        window.rows[rule.key].mode:SetText(mode == nil and "Default" or (mode and "Suggest" or "Auto"))
-        local position
-        for index, key in ipairs(db.ruleOrder) do
-            if key == rule.key then
-                position = index
-                break
-            end
-        end
-        window.priorities[rule.key]:SetText(tostring(position or "-"))
+    window.buttonLocked:SetEnabled(db.floatingButton)
+    window.buttonLocked.label:SetAlpha(db.floatingButton and 1 or 0.5)
+    window.buttonDirection:SetText("Direction: " .. directionLabels[db.buttonDirection])
+    window.buttonDisplay:SetText(displayLabels[db.buttonDisplay])
+    local count = 0
+    for _ in pairs(db.selectedZones) do
+        count = count + 1
     end
+    window.zones:SetText("Zones (" .. count .. ")")
     for index, key in ipairs(db.ruleOrder) do
         local row = window.rows[key]
-        row.label:ClearAllPoints()
-        row.label:SetPoint("TOPLEFT", 24, -140 - index * 31)
-        row.priority:ClearAllPoints()
-        row.priority:SetPoint("LEFT", row.label, "LEFT", 105, 0)
-        row.dropdown:ClearAllPoints()
-        row.dropdown:SetPoint("LEFT", row.label, "LEFT", 130, 0)
-        row.up:ClearAllPoints()
-        row.up:SetPoint("LEFT", row.dropdown, "RIGHT", 4, 0)
-        row.down:ClearAllPoints()
-        row.down:SetPoint("LEFT", row.up, "RIGHT", 2, 0)
-        row.mode:ClearAllPoints()
-        row.mode:SetPoint("LEFT", row.down, "RIGHT", 5, 0)
-    end
-    if not window.zoneName:HasFocus() then
-        window.zoneName:SetText(db.zoneName)
-    end
-    if not window.forestZones:HasFocus() then
-        window.forestZones:SetText(db.forestZones)
-    end
-    if not window.wastelandZones:HasFocus() then
-        window.wastelandZones:SetText(db.wastelandZones)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 20, -170 - (index - 1) * 32)
+        row.label:SetText(index .. ".  " .. ruleByKey[key].label)
+        row.dropdown:SetText(db[key] or "None")
+        local mode = db.suggestChangesByRule[key]
+        row.mode:SetText(mode == nil and "Default" or (mode and "Suggest" or "Auto"))
     end
     window.status:SetText(statusText)
     if setOrderWindow and setOrderWindow:IsShown() then
@@ -548,44 +596,93 @@ end
 local function createSetDropdown(parent, key)
     local dropdown = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     dropdown:SetSize(220, 24)
+    local arrow = dropdown:CreateTexture(nil, "OVERLAY")
+    arrow:SetSize(20, 20)
+    arrow:SetPoint("RIGHT", -3, 0)
+    arrow:SetTexture("Interface/ChatFrame/UI-ChatIcon-ScrollDown-Up")
     dropdown:SetScript("OnClick", function(self)
         MenuUtil.CreateContextMenu(self, function(_, menu)
             menu:CreateTitle("Choose an equipment set")
-            menu:CreateButton(db[key] == nil and "None  ✓" or "None", function()
-                db[key] = nil
+            local function selectSet(name)
+                db[key] = name
                 refreshWindow()
                 evaluate(true)
-            end)
+            end
+            menu:CreateRadio("None", function() return db[key] == nil end, function() selectSet(nil) end)
             for _, name in ipairs(getSetNames()) do
                 local setName = name
-                local label = setName == db[key] and (setName .. "  ✓") or setName
-                addSetMenuButton(menu, label, function()
-                    db[key] = setName
-                    refreshWindow()
-                    evaluate(true)
-                end, setName)
+                local icon = db.showSetIcons and ("|T" .. setIcon(name) .. ":16:16|t ") or ""
+                menu:CreateRadio(icon .. name, function() return db[key] == setName end,
+                    function() selectSet(setName) end)
             end
         end)
     end)
     return dropdown
 end
 
-local function moveRule(key, offset)
-    local currentIndex
-    for index, ruleKey in ipairs(db.ruleOrder) do
-        if ruleKey == key then
-            currentIndex = index
-            break
+local function createDragRow(parent, list, orderKey, width, height)
+    local row = CreateFrame("Button", nil, parent)
+    row:SetSize(width, height)
+    row:RegisterForDrag("LeftButton")
+    row:SetHighlightTexture("Interface/QuestFrame/UI-QuestTitleHighlight", "ADD")
+    local target
+    local function updateTarget(self, elapsed)
+        if target then
+            target:UnlockHighlight()
+            target = nil
+        end
+        local scroll = list.scroll
+        if scroll then
+            if not scroll:IsMouseOver() then
+                return
+            end
+            local _, y = GetCursorPosition()
+            y = y / scroll:GetEffectiveScale()
+            local direction = y > scroll:GetTop() - 18 and -1 or (y < scroll:GetBottom() + 18 and 1 or 0)
+            if direction ~= 0 then
+                local offset = scroll:GetVerticalScroll() + direction * elapsed * 200
+                scroll:SetVerticalScroll(math.max(0, math.min(offset, scroll:GetVerticalScrollRange())))
+            end
+        end
+        for _, candidate in pairs(list.rows) do
+            if candidate:IsShown() and candidate:IsMouseOver() then
+                target = candidate
+                target:LockHighlight()
+                break
+            end
         end
     end
-    local targetIndex = currentIndex and currentIndex + offset
-    if not targetIndex or targetIndex < 1 or targetIndex > #db.ruleOrder then
-        return
+    local function cancel(self)
+        self:SetScript("OnUpdate", nil)
+        self:SetAlpha(1)
+        if target then
+            target:UnlockHighlight()
+            target = nil
+        end
     end
-    db.ruleOrder[currentIndex], db.ruleOrder[targetIndex] = db.ruleOrder[targetIndex], db.ruleOrder[currentIndex]
-    lastTarget = nil
-    refreshWindow()
-    evaluate(true)
+    row:SetScript("OnDragStart", function(self)
+        self:SetAlpha(0.5)
+        self:SetScript("OnUpdate", updateTarget)
+    end)
+    row:SetScript("OnHide", cancel)
+    row:SetScript("OnDragStop", function(self)
+        updateTarget(self, 0)
+        local order = db[orderKey]
+        local from, to
+        for index, value in ipairs(order) do
+            if self.value == value then from = index end
+            if target and target.value == value then to = index end
+        end
+        cancel(self)
+        if from and to and from ~= to then
+            table.insert(order, to, table.remove(order, from))
+            zoneItemCache = nil
+            if orderKey == "setOrder" and setMenu and setMenu:IsShown() then showSetMenu() end
+            refreshWindow()
+            evaluate(false)
+        end
+    end)
+    return row
 end
 
 local function cycleRuleMode(key)
@@ -598,24 +695,6 @@ local function cycleRuleMode(key)
     evaluate(true)
 end
 
-local function moveSet(name, offset)
-    local names = getSetNames()
-    local index
-    for currentIndex, currentName in ipairs(names) do
-        if currentName == name then
-            index = currentIndex
-            break
-        end
-    end
-    local targetIndex = index and index + offset
-    if not targetIndex or targetIndex < 1 or targetIndex > #names then
-        return
-    end
-    names[index], names[targetIndex] = names[targetIndex], names[index]
-    db.setOrder = names
-    refreshWindow()
-end
-
 refreshSetOrderPopup = function()
     if not setOrderWindow then
         return
@@ -623,85 +702,37 @@ refreshSetOrderPopup = function()
     for _, row in ipairs(setOrderWindow.rows) do
         row:Hide()
     end
-    setOrderWindow.rows = setOrderWindow.rows or {}
     local names = getSetNames()
     for index, name in ipairs(names) do
-        local setName = name
         local row = setOrderWindow.rows[index]
         if not row then
-            row = CreateFrame("Frame", nil, setOrderWindow.content)
-            row:SetSize(330, 28)
+            row = createDragRow(setOrderWindow.content, setOrderWindow, "setOrder", 324, 28)
+            row:SetPoint("TOPLEFT", 0, -(index - 1) * 29)
             row.icon = row:CreateTexture(nil, "ARTWORK")
             row.icon:SetSize(20, 20)
             row.icon:SetPoint("LEFT", 4, 0)
             row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
             row.label:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-            row.label:SetWidth(220)
+            row.label:SetWidth(284)
             row.label:SetJustifyH("LEFT")
-            row.up = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-            row.up:SetSize(24, 22)
-            row.up:SetText("↑")
-            row.down = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-            row.down:SetSize(24, 22)
-            row.down:SetText("↓")
             setOrderWindow.rows[index] = row
         end
-        row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", 0, -(index - 1) * 29)
-        row.label:SetText(setName)
-        local id = C_EquipmentSet.GetEquipmentSetID(setName)
-        local iconFileID = "Interface/Icons/INV_Misc_QuestionMark"
-        if id then
-            local _, setIcon = C_EquipmentSet.GetEquipmentSetInfo(id)
-            iconFileID = setIcon or iconFileID
-        end
-        row.icon:SetTexture(iconFileID)
-        row.up:SetPoint("RIGHT", row, "RIGHT", -52, 0)
-        row.down:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-        row.up:SetScript("OnClick", function() moveSet(setName, -1) end)
-        row.down:SetScript("OnClick", function() moveSet(setName, 1) end)
+        row.value = name
+        row.label:SetText(name)
+        row.icon:SetTexture(setIcon(name))
         row:Show()
     end
     setOrderWindow.content:SetHeight(math.max(#names * 29, 1))
 end
 
-local function showSetOrderPopup()
-    if not setOrderWindow then
-        local frame = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-        frame:SetSize(380, 420)
-        frame:SetPoint("CENTER")
-        frame:SetFrameStrata("DIALOG")
-        frame:SetBackdrop({
-            bgFile = "Interface/Buttons/WHITE8X8",
-            edgeFile = "Interface/Tooltips/UI-Tooltip-Border",
-            edgeSize = 12,
-            insets = { left = 4, right = 4, top = 4, bottom = 4 },
-        })
-        frame:SetBackdropColor(0.055, 0.07, 0.1, 0.98)
-        frame:SetBackdropBorderColor(0.25, 0.55, 0.7, 0.9)
-        frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        frame.title:SetPoint("TOPLEFT", 18, -18)
-        frame.title:SetText("Floating set list order")
-        local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
-        close:SetPoint("TOPRIGHT", -4, -4)
-        local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
-        scroll:SetPoint("TOPLEFT", 18, -52)
-        scroll:SetPoint("BOTTOMRIGHT", -34, 18)
-        frame.content = CreateFrame("Frame", nil, scroll)
-        frame.content:SetSize(330, 1)
-        scroll:SetScrollChild(frame.content)
-        frame.rows = {}
-        setOrderWindow = frame
-    end
-    refreshSetOrderPopup()
-    setOrderWindow:Show()
-end
-
-createWindow = function()
-    local frame = CreateFrame("Frame", "ForeverGearSwitcherWindow", UIParent, "BackdropTemplate")
-    frame:SetSize(650, 625)
+local function createPanel(name, title, width, height)
+    local frame = CreateFrame("Frame", name, window or UIParent, "BackdropTemplate")
+    frame:SetSize(width, height)
     frame:SetPoint("CENTER")
     frame:SetFrameStrata("DIALOG")
+    if window then
+        frame:SetFrameLevel(window:GetFrameLevel() + 10)
+    end
     frame:SetClampedToScreen(true)
     frame:SetBackdrop({
         bgFile = "Interface/Buttons/WHITE8X8",
@@ -718,173 +749,228 @@ createWindow = function()
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     frame.title:SetPoint("TOPLEFT", 20, -18)
-    frame.title:SetText("Forever Gear Switcher")
+    frame.title:SetText(title)
     frame.title:SetTextColor(0.55, 0.82, 1)
     local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -4, -4)
+    frame.rows = {}
+    return frame
+end
 
-    local enabled = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-    enabled:SetPoint("TOPLEFT", 18, -35)
-    local enabledLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    enabledLabel:SetPoint("LEFT", enabled, "RIGHT", 2, 0)
-    enabledLabel:SetText("Enable automatic switching")
-    enabled:SetScript("OnClick", function(self)
-        db.enabled = self:GetChecked() and true or false
-        evaluate(true)
+local function addScrollList(frame, width, top)
+    local scroll = CreateFrame("ScrollFrame", nil, frame, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 18, -top)
+    scroll:SetPoint("BOTTOMLEFT", 18, 18)
+    scroll:SetWidth(width)
+    frame.scroll = scroll
+    frame.content = CreateFrame("Frame", nil, scroll)
+    frame.content:SetSize(width, 1)
+    scroll:SetScrollChild(frame.content)
+end
+
+local function showSetOrderPopup()
+    closeSetMenu()
+    if zoneWindow then zoneWindow:Hide() end
+    if not setOrderWindow then
+        setOrderWindow = createPanel(nil, "Drag sets to reorder", 380, 420)
+        addScrollList(setOrderWindow, 324, 52)
+    end
+    refreshSetOrderPopup()
+    setOrderWindow:Show()
+end
+
+local function checkbox(parent, x, y, text, onClick)
+    local button = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    button:SetPoint("TOPLEFT", x, -y)
+    button.label = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    button.label:SetPoint("LEFT", button, "RIGHT", 2, 0)
+    button.label:SetText(text)
+    button:SetScript("OnClick", onClick)
+    return button
+end
+
+local function selectArea(row)
+    if zoneWindow.active then zoneWindow.active:UnlockHighlight() end
+    zoneWindow.active = row
+    row:LockHighlight()
+    zoneWindow.heading:SetText(row.zone)
+    local biomes = getBiomes(row.zone) or {}
+    for key, button in pairs(zoneWindow.biomes) do
+        button:SetChecked(biomes[key] == true)
+    end
+    zoneWindow.reset:SetEnabled(db.biomeOverrides[row.zone] ~= nil)
+end
+
+local function areaChanged(row)
+    selectArea(row)
+    zoneItemCache = nil
+    refreshWindow()
+    evaluate(false)
+end
+
+local function createZoneWindow()
+    local frame = createPanel(nil, "Zones and biomes", 650, 470)
+    local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hint:SetPoint("TOPLEFT", 22, -46)
+    hint:SetText("Check zones to use the Zone rule set. Click a name to edit its biomes for item matching.")
+    addScrollList(frame, 280, 78)
+    frame.heading = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    frame.heading:SetPoint("TOPLEFT", 350, -80)
+    frame.heading:SetWidth(275)
+    frame.heading:SetJustifyH("LEFT")
+    frame.biomes = {}
+    for i, biome in ipairs(zoneData.biomes) do
+        local key = biome.key
+        frame.biomes[key] = checkbox(frame, 344, 105 + 29 * (i - 1), biome.label, function(self)
+            local row = frame.active
+            editableBiomes(row.zone)[key] = self:GetChecked() and true or nil
+            areaChanged(row)
+        end)
+    end
+    frame.reset = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    frame.reset:SetSize(200, 26)
+    frame.reset:SetPoint("BOTTOMLEFT", 348, 22)
+    frame.reset:SetText("Restore zone biomes")
+    frame.reset:SetScript("OnClick", function()
+        db.biomeOverrides[frame.active.zone] = nil
+        areaChanged(frame.active)
     end)
-    frame.enabled = enabled
+    return frame
+end
 
-    local showSetIcons = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-    showSetIcons:SetPoint("TOPLEFT", 18, -62)
-    local iconLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    iconLabel:SetPoint("LEFT", showSetIcons, "RIGHT", 2, 0)
-    iconLabel:SetText("Show equipment set icons in menus")
-    showSetIcons:SetScript("OnClick", function(self)
-        db.showSetIcons = self:GetChecked() and true or false
-    end)
-    frame.showSetIcons = showSetIcons
+local function showZoneWindow()
+    if setOrderWindow then setOrderWindow:Hide() end
+    if not zoneWindow then zoneWindow = createZoneWindow() end
+    local names, seen = {}, {}
+    local function addZone(zone)
+        if zone and zone ~= "" and not seen[zone] then
+            names[#names + 1] = zone
+            seen[zone] = true
+        end
+    end
+    local current = currentArea(GetRealZoneText())
+    addZone(current)
+    addZone(GetRealZoneText())
+    for _, source in ipairs({ zoneData.biomeZones, db.selectedZones, db.biomeOverrides }) do
+        for zone in pairs(source) do addZone(zone) end
+    end
+    table.sort(names)
+    local activeIndex = 1
+    for index, zone in ipairs(names) do
+        local row = zoneWindow.rows[index]
+        if not row then
+            row = CreateFrame("Button", nil, zoneWindow.content)
+            row:SetSize(278, 28)
+            row:SetPoint("TOPLEFT", 0, -(index - 1) * 29)
+            row:SetHighlightTexture("Interface/QuestFrame/UI-QuestTitleHighlight", "ADD")
+            row:SetScript("OnClick", selectArea)
+            row.check = checkbox(row, 0, 0, "", function(self)
+                db.selectedZones[row.zone] = self:GetChecked() and true or nil
+                areaChanged(row)
+            end)
+            row.check:SetSize(28, 28)
+            row.check.label:SetWidth(242)
+            row.check.label:SetJustifyH("LEFT")
+            row.check.label:SetWordWrap(false)
+            zoneWindow.rows[index] = row
+        end
+        row.zone = zone
+        row.check.label:SetText(zone)
+        row.check:SetChecked(db.selectedZones[zone] == true)
+        row:Show()
+        if zone == current then activeIndex = index end
+    end
+    for i = #names + 1, #zoneWindow.rows do zoneWindow.rows[i]:Hide() end
+    zoneWindow.content:SetHeight(#names * 29)
+    zoneWindow:Show()
+    selectArea(zoneWindow.rows[activeIndex])
+    local height = zoneWindow.scroll:GetHeight()
+    zoneWindow.scroll:SetVerticalScroll(math.max(0, math.min((activeIndex - 1) * 29, #names * 29 - height)))
+end
 
-    local suggestChanges = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-    suggestChanges:SetPoint("TOPLEFT", 18, -89)
-    local suggestLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    suggestLabel:SetPoint("LEFT", suggestChanges, "RIGHT", 2, 0)
-    suggestLabel:SetText("Suggest set changes (show a popup)")
-    suggestChanges:SetScript("OnClick", function(self)
-        db.suggestChanges = self:GetChecked() and true or false
-        evaluate(true)
-    end)
-    frame.suggestChanges = suggestChanges
-
-    local buttonDirection = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-    buttonDirection:SetSize(175, 26)
-    buttonDirection:SetPoint("TOPRIGHT", -22, -40)
-    buttonDirection:SetScript("OnClick", function(self)
+local function menuOption(parent, x, key, title, options, labels)
+    local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    button:SetSize(156, 26)
+    button:SetPoint("TOPLEFT", x, -103)
+    button:SetScript("OnClick", function(self)
         MenuUtil.CreateContextMenu(self, function(_, menu)
-            menu:CreateTitle("Floating list direction")
-            local directionLabels = { UP = "Up", DOWN = "Down", LEFT = "Left", RIGHT = "Right" }
-            for _, direction in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
-                local directionName = directionLabels[direction]
-                local label = direction == db.buttonDirection and (directionName .. "  ✓") or directionName
-                menu:CreateButton(label, function()
-                    db.buttonDirection = direction
-                    closeFloatingSetMenu()
+            menu:CreateTitle(title)
+            for _, option in ipairs(options) do
+                local value = option
+                menu:CreateRadio(labels[value], function() return db[key] == value end, function()
+                    db[key] = value
+                    if setMenu and setMenu:IsShown() then showSetMenu() end
                     refreshWindow()
                 end)
             end
         end)
     end)
-    frame.buttonDirection = buttonDirection
+    return button
+end
 
-    local buttonLocked = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-    buttonLocked:SetPoint("TOPRIGHT", -22, -72)
-    local lockLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    lockLabel:SetPoint("RIGHT", buttonLocked, "LEFT", -2, 0)
-    lockLabel:SetText("Lock floating button")
-    buttonLocked:SetScript("OnClick", function(self)
+createWindow = function()
+    local frame = createPanel("ForeverGearSwitcherWindow", "Forever Gear Switcher", 650, 450)
+    frame:SetScript("OnHide", function()
+        if zoneWindow then zoneWindow:Hide() end
+        if setOrderWindow then setOrderWindow:Hide() end
+    end)
+    frame.enabled = checkbox(frame, 18, 40, "Enable automatic switching", function(self)
+        db.enabled = self:GetChecked() and true or false
+        evaluate(true)
+    end)
+    frame.suggestChanges = checkbox(frame, 18, 69, "Suggest set changes (show a popup)", function(self)
+        db.suggestChanges = self:GetChecked() and true or false
+        evaluate(true)
+    end)
+    frame.showSetIcons = checkbox(frame, 18, 100, "Show set icons in rule menus", function(self)
+        db.showSetIcons = self:GetChecked() and true or false
+    end)
+    frame.floatingButton = checkbox(frame, 308, 40, "Use floating button instead of minimap", function(self)
+        db.floatingButton = self:GetChecked() and true or false
+        closeSetMenu()
+        positionGearButton()
+        refreshWindow()
+    end)
+    frame.buttonLocked = checkbox(frame, 308, 69, "Lock floating button", function(self)
         db.buttonLocked = self:GetChecked() and true or false
     end)
-    frame.buttonLocked = buttonLocked
+    frame.buttonDirection = menuOption(frame, 310, "buttonDirection", "Set list direction",
+        { "UP", "DOWN", "LEFT", "RIGHT" }, directionLabels)
+    frame.buttonDisplay = menuOption(frame, 472, "buttonDisplay", "Show in quick set list",
+        { "ICONS", "NAMES", "BOTH" }, displayLabels)
 
     local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("TOPLEFT", 22, -117)
-    hint:SetText("Higher rules take priority. Mode can override the default for each rule.")
-
-    frame.buttons = {}
-    frame.priorities = {}
-    frame.rows = {}
+    hint:SetPoint("TOPLEFT", 22, -147)
+    hint:SetText("Drag rule names to set priority. The first match wins. Click the mode to override the default.")
     for _, key in ipairs(db.ruleOrder) do
         local ruleKey = key
-        local rule = ruleByKey[ruleKey]
-        local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        label:SetText(rule.label)
-        local priority = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        frame.priorities[ruleKey] = priority
-        local button = createSetDropdown(frame, ruleKey)
-        frame.buttons[ruleKey] = button
-        local up = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-        up:SetSize(26, 24)
-        up:SetText("↑")
-        up:SetScript("OnClick", function() moveRule(ruleKey, -1) end)
-        local down = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-        down:SetSize(26, 24)
-        down:SetText("↓")
-        down:SetScript("OnClick", function() moveRule(ruleKey, 1) end)
-        local mode = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-        mode:SetSize(84, 24)
-        mode:SetScript("OnClick", function() cycleRuleMode(ruleKey) end)
-        frame.rows[ruleKey] = {
-            label = label,
-            priority = priority,
-            dropdown = button,
-            up = up,
-            down = down,
-            mode = mode,
-        }
+        local row = createDragRow(frame, frame, "ruleOrder", 610, 30)
+        row.value = key
+        row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        row.label:SetPoint("LEFT", 4, 0)
+        row.dropdown = createSetDropdown(row, key)
+        row.dropdown:SetPoint("LEFT", 148, 0)
+        row.mode = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        row.mode:SetSize(96, 24)
+        row.mode:SetPoint("LEFT", row.dropdown, "RIGHT", 8, 0)
+        row.mode:SetScript("OnClick", function() cycleRuleMode(ruleKey) end)
+        frame.rows[key] = row
     end
 
-    local zoneLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    zoneLabel:SetPoint("TOPLEFT", 24, -370)
-    zoneLabel:SetText("Zone name")
-    local zoneName = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
-    zoneName:SetSize(210, 24)
-    zoneName:SetPoint("LEFT", zoneLabel, "LEFT", 125, 0)
-    zoneName:SetAutoFocus(false)
-    zoneName:SetMaxLetters(100)
-    zoneName:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    zoneName:SetScript("OnEscapePressed", function(self)
-        self:SetText(db.zoneName)
-        self:ClearFocus()
-    end)
-    zoneName:SetScript("OnEditFocusLost", function(self)
-        db.zoneName = self:GetText():match("^%s*(.-)%s*$")
-        self:SetText(db.zoneName)
-        evaluate(true)
-    end)
-    frame.zoneName = zoneName
-
-    local forestZones = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
-    forestZones:SetSize(370, 24)
-    forestZones:SetPoint("TOPLEFT", 24, -416)
-    forestZones:SetAutoFocus(false)
-    forestZones:SetMaxLetters(300)
-    forestZones:SetTextInsets(4, 4, 0, 0)
-    forestZones:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    forestZones:SetScript("OnEditFocusLost", function(self)
-        db.forestZones = self:GetText()
-        zoneItemCacheValid = false
-        evaluate(true)
-    end)
-    local forestLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    forestLabel:SetPoint("BOTTOMLEFT", forestZones, "TOPLEFT", 0, 4)
-    forestLabel:SetText("Additional Forest/Grassland zones (comma-separated)")
-    frame.forestZones = forestZones
-
-    local wastelandZones = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
-    wastelandZones:SetSize(370, 24)
-    wastelandZones:SetPoint("TOPLEFT", 24, -465)
-    wastelandZones:SetAutoFocus(false)
-    wastelandZones:SetMaxLetters(300)
-    wastelandZones:SetTextInsets(4, 4, 0, 0)
-    wastelandZones:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    wastelandZones:SetScript("OnEditFocusLost", function(self)
-        db.wastelandZones = self:GetText()
-        zoneItemCacheValid = false
-        evaluate(true)
-    end)
-    local wastelandLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    wastelandLabel:SetPoint("BOTTOMLEFT", wastelandZones, "TOPLEFT", 0, 4)
-    wastelandLabel:SetText("Additional Wasteland zones (comma-separated)")
-    frame.wastelandZones = wastelandZones
+    frame.zones = CreateFrame("Button", nil, frame.rows.zone, "UIPanelButtonTemplate")
+    frame.zones:SetSize(126, 24)
+    frame.zones:SetPoint("LEFT", frame.rows.zone.mode, "RIGHT", 8, 0)
+    frame.zones:SetScript("OnClick", showZoneWindow)
 
     local reorderSets = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     reorderSets:SetSize(190, 26)
-    reorderSets:SetPoint("TOPLEFT", 24, -520)
-    reorderSets:SetText("Reorder floating set list")
+    reorderSets:SetPoint("TOPLEFT", 24, -372)
+    reorderSets:SetText("Reorder quick set list")
     reorderSets:SetScript("OnClick", showSetOrderPopup)
 
     local status = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    status:SetPoint("TOPLEFT", 24, -560)
-    status:SetPoint("RIGHT", -24, 0)
+    status:SetPoint("BOTTOMLEFT", 24, 22)
+    status:SetWidth(500)
     status:SetJustifyH("LEFT")
     frame.status = status
 
@@ -914,15 +1000,15 @@ events:SetScript("OnEvent", function(_, event, name)
         end
         db = ForeverGearSwitcherDB
         db.enabled = db.enabled == true
-        db.zoneName = type(db.zoneName) == "string" and db.zoneName or ""
+        migrateZones()
         db.showSetIcons = db.showSetIcons ~= false
         db.suggestChanges = db.suggestChanges == true
         db.suggestChangesByRule = type(db.suggestChangesByRule) == "table" and db.suggestChangesByRule or {}
         db.setOrder = type(db.setOrder) == "table" and db.setOrder or {}
-        db.forestZones = type(db.forestZones) == "string" and db.forestZones or ""
-        db.wastelandZones = type(db.wastelandZones) == "string" and db.wastelandZones or ""
-        local directions = { UP = true, DOWN = true, LEFT = true, RIGHT = true }
-        db.buttonDirection = directions[db.buttonDirection] and db.buttonDirection or "UP"
+        db.floatingButton = db.floatingButton == true
+        db.mapAngle = type(db.mapAngle) == "number" and db.mapAngle or -3 * math.pi / 4
+        db.buttonDirection = directionLabels[db.buttonDirection] and db.buttonDirection or "DOWN"
+        db.buttonDisplay = displayLabels[db.buttonDisplay] and db.buttonDisplay or "ICONS"
         db.buttonLocked = db.buttonLocked ~= false
         db.buttonX = type(db.buttonX) == "number" and db.buttonX or 0
         db.buttonY = type(db.buttonY) == "number" and db.buttonY or 100
@@ -947,23 +1033,21 @@ events:SetScript("OnEvent", function(_, event, name)
                 db.suggestChangesByRule[rule.key] = nil
             end
         end
-        createGearButton()
+        gearButton = createGearButton()
+        positionGearButton()
         SLASH_FOREVERGEARSWITCHER1 = "/fgs"
         SlashCmdList.FOREVERGEARSWITCHER = function()
-            if not window then
-                window = createWindow()
-            end
-            refreshWindow()
-            if window:IsShown() then
+            if window and window:IsShown() then
                 window:Hide()
             else
-                window:Show()
+                showSettings()
             end
         end
         events:UnregisterEvent("ADDON_LOADED")
     elseif db then
         if event == "EQUIPMENT_SETS_CHANGED" then
-            zoneItemCacheValid = false
+            zoneItemCache = nil
+            if setMenu and setMenu:IsShown() then showSetMenu() end
         end
         refreshWindow()
         evaluate(true)
