@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1
+
+- Prevent repeated gear requests when battleground entry or equipment changes send multiple notifications for the same match.
+- Replace overlapping settings windows with **Rules**, **Zones and biomes**, and **Quick sets** tabs. Keep the quick list above the settings and suggestion controls.
+- Rename the **Zone** rule to **Specific biomes** without changing saved assignments or priorities. Compact the zone list and rename the reset button to **Restore default zone biomes**.
+- Make the quick list and set-order rows more compact. Add **Keep set list open after equipping**, off by default.
+- Give the minimap button a round icon and border. Both button tooltips show the installed version and the same explanation of the matching set as the settings header.
+- Hide **Suggested gear change** immediately when combat starts or settings open. Recheck the current match when combat ends or settings close.
+- Move **Dismiss** to the left and **Equip** to the right. Choose **Auto-equip** in the middle to equip now and skip future prompts for that set. Manage these per-character choices on **Quick sets**.
+
 ## 1.2.0
 
 - Attach the gear button to the minimap by default. Switch to floating mode to reuse the saved position and lock state. Middle-clicking now updates the open settings window immediately.
