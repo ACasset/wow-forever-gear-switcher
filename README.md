@@ -43,28 +43,16 @@ Names must match the client's zone text. The guide uses English names; the picke
 
 Run `lua5.1 tests/gear_switcher.lua` from the repository root to exercise the addon with mocked game APIs.
 
-## Release packaging and CurseForge publishing
+## Release packaging
 
-Push a tag to run the **Package and publish addon** GitHub Actions workflow:
+Push a tag to run the **Package addon** GitHub Actions workflow:
 
 ```sh
 git tag v1.2.1
 git push origin v1.2.1
 ```
 
-Every pushed tag creates a workflow artifact named `ForeverGearSwitcher` containing `ForeverGearSwitcher.zip`. Download and extract the artifact to get the installable ZIP. The package contains only the `ForeverGearSwitcher/` addon folder, with its TOC version set to the exact tag (including a leading `v`, if present). The source TOC and interface version are not changed. Packaging works without CurseForge credentials.
-
-To enable automatic publishing, create a CurseForge project and configure these under the GitHub repository's **Settings > Secrets and variables > Actions**:
-
-| Kind | Name | Value |
-| --- | --- | --- |
-| Secret | `CURSEFORGE_API_TOKEN` | A CurseForge upload API token with access to the project. |
-| Variable | `CURSEFORGE_PROJECT_ID` | The numeric CurseForge project ID. Setting this enables the publish job. |
-| Variable | `CURSEFORGE_GAME_VERSIONS` | A JSON array of supported CurseForge game-version IDs, such as `[12345]` (example only; replace with actual IDs). |
-
-Use the [CurseForge Upload API documentation](https://support.curseforge.com/en/support/solutions/articles/9000197321) and its game-versions endpoint (`https://wow.curseforge.com/api/game/versions`) to find valid IDs. These are CurseForge IDs, **not** TOC interface numbers. This addon targets WoW: Forever (`16001`); publishing is only possible if CurseForge accepts the project and has an appropriate supported game version. Do not select an unrelated version just to make the upload succeed.
-
-When enabled, publishing uploads the same ZIP as a CurseForge `release`, using the exact tag as the display name. Every tag, including prerelease-looking tags, is published as a release. Missing or invalid publishing configuration fails the publish job, but the packaged artifact remains available. Leave `CURSEFORGE_PROJECT_ID` unset to keep packaging only. CurseForge moderation may delay public availability.
+Every pushed tag creates a workflow artifact named `ForeverGearSwitcher-<tag>` containing `ForeverGearSwitcher-<tag>.zip`. For example, `v1.2.1` produces `ForeverGearSwitcher-v1.2.1.zip`. Download the artifact from the workflow run's summary and extract it to get the installable ZIP. The package contains only the unchanged `ForeverGearSwitcher/` addon folder; repository documentation and tests are excluded. No publishing credentials are required. Tags containing `/` fail explicitly because they cannot be used as a ZIP filename.
 
 To build an installable ZIP locally using the checked-in TOC version, run this from the repository root:
 

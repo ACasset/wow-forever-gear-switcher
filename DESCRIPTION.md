@@ -50,3 +50,7 @@ Gear cannot be changed during combat. Forever Gear Switcher applies the set that
 ## Compatibility
 
 Forever Gear Switcher is designed for WoW: Forever and targets interface version `16001`.
+
+## Release Downloads
+
+Each pushed Git tag builds `ForeverGearSwitcher-<tag>.zip`, containing only the `ForeverGearSwitcher/` addon folder. Download it from the **Package addon** GitHub Actions run's artifacts.
