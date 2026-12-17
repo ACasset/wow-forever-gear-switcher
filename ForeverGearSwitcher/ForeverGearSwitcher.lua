@@ -20,6 +20,10 @@ local rules = {
     { key = "zone", label = "Zone" },
     { key = "default", label = "Default" },
 }
+local ruleByKey = {}
+for _, rule in ipairs(rules) do
+    ruleByKey[rule.key] = rule
+end
 
 local biomeZones = {
     ["Elwynn Forest"] = { forest = true },
@@ -101,25 +105,27 @@ end
 
 local function getTarget()
     if not db.enabled then
-        return nil, "Automatic switching is off."
+        return nil, "Automatic switching is off.", nil, nil, "disabled"
     end
-    if IsSwimming() and db.swimming then
-        return db.swimming
+    for _, key in ipairs(db.ruleOrder) do
+        if key == "swimming" and db.swimming and IsSwimming() then
+            return db.swimming, "Swimming", "swimming", nil, key
+        elseif key == "mounted" and db.mounted and IsMounted() then
+            return db.mounted, "Mounted", "mounted", nil, key
+        elseif key == "zone" then
+            local zone = GetRealZoneText()
+            if db.zone and db.zoneName ~= "" and zone == db.zoneName then
+                return db.zone, zone, "configured", nil, key .. ":" .. zone
+            end
+            local biomeSet, biome, itemName = getBiomeTarget()
+            if biomeSet then
+                return biomeSet, biome, "biome", itemName, key .. ":" .. zone
+            end
+        elseif key == "default" and db.default then
+            return db.default, "Default rule", "default", nil, key
+        end
     end
-    if IsMounted() and db.mounted then
-        return db.mounted
-    end
-    if db.zone and db.zoneName ~= "" and GetRealZoneText() == db.zoneName then
-        return db.zone, nil, "configured"
-    end
-    local biomeSet, biome, itemName = getBiomeTarget()
-    if biomeSet then
-        return biomeSet, biome, "biome", itemName
-    end
-    if db.default then
-        return db.default, nil, "default"
-    end
-    return nil, "No matching set. Your current gear is unchanged."
+    return nil, "No matching set. Your current gear is unchanged.", nil, nil, "none"
 end
 
 local function clearSuggestion()
@@ -147,7 +153,7 @@ local function equipSet(name)
     return false
 end
 
-local function showSuggestion(name, biome, itemName, targetType)
+local function showSuggestion(name, context, itemName, targetType, contextKey)
     if not suggestionPopup then
         local popup = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
         popup:SetSize(360, 140)
@@ -172,12 +178,12 @@ local function showSuggestion(name, biome, itemName, targetType)
         equip:SetPoint("BOTTOMLEFT", 55, 18)
         equip:SetText("Equip")
         equip:SetScript("OnClick", function()
-            local target = pendingSuggestion
+            local suggestion = pendingSuggestion
             clearSuggestion()
-            if target then
-                local currentTarget = getTarget()
-                if currentTarget == target then
-                    equipSet(target)
+            if suggestion then
+                local currentTarget, _, _, _, currentContextKey = getTarget()
+                if currentTarget == suggestion.name and currentContextKey == suggestion.contextKey then
+                    equipSet(suggestion.name)
                 else
                     setStatus("Suggestion expired because the current gear rule changed.")
                 end
@@ -191,12 +197,22 @@ local function showSuggestion(name, biome, itemName, targetType)
         popup:SetScript("OnHide", function() pendingSuggestion = nil end)
         suggestionPopup = popup
     end
-    pendingSuggestion = name
+    pendingSuggestion = { name = name, contextKey = contextKey }
     suggestionPopup.title:SetText("Suggested gear change")
     if targetType == "biome" then
-        suggestionPopup.message:SetText(name .. " contains " .. itemName .. ", recommended for " .. biome .. " areas.")
+        suggestionPopup.message:SetText(name .. " contains " .. itemName .. ", recommended for " .. context .. " areas.")
     else
-        suggestionPopup.message:SetText("Equip " .. name .. " for " .. biome .. "?")
+        local prompt
+        if targetType == "mounted" then
+            prompt = "Equip " .. name .. " while mounted?"
+        elseif targetType == "swimming" then
+            prompt = "Equip " .. name .. " while swimming?"
+        elseif targetType == "configured" then
+            prompt = "Equip " .. name .. " in " .. context .. "?"
+        else
+            prompt = "Equip " .. name .. " as your default set?"
+        end
+        suggestionPopup.message:SetText(prompt)
     end
     suggestionPopup:Show()
 end
@@ -205,11 +221,12 @@ local function evaluate(force)
     if not db then
         return
     end
-    local target, message, targetType, itemName = getTarget()
+    local target, message, targetType, itemName, contextKey = getTarget()
     local targetKey = table.concat({
         tostring(target or ""),
         tostring(targetType or ""),
         tostring(message or ""),
+        tostring(contextKey or ""),
     }, "\31")
     if not force and targetKey == lastTarget then
         return
@@ -234,7 +251,7 @@ local function evaluate(force)
         clearSuggestion()
         setStatus("Active: " .. target)
     elseif db.suggestChanges then
-        showSuggestion(target, targetType == "biome" and message or GetRealZoneText(), itemName, targetType)
+        showSuggestion(target, message, itemName, targetType, contextKey)
         setStatus("Suggested: " .. target)
     else
         clearSuggestion()
@@ -254,11 +271,39 @@ getSetNames = function()
     return names
 end
 
+local function addSetMenuButton(menu, name, onClick, iconName)
+    local description = menu:CreateButton(name, onClick)
+    if db.showSetIcons then
+        local id = C_EquipmentSet.GetEquipmentSetID(iconName or name)
+        if id then
+            local _, iconFileID = C_EquipmentSet.GetEquipmentSetInfo(id)
+            if iconFileID then
+                description:AddInitializer(function(button)
+                    local icon = button:AttachTexture()
+                    icon:SetSize(16, 16)
+                    icon:SetPoint("LEFT", button, "LEFT", 4, 0)
+                    icon:SetTexture(iconFileID)
+                    local text = button.fontString or button:GetFontString()
+                    if text then
+                        text:ClearAllPoints()
+                        text:SetPoint("LEFT", icon, "RIGHT", 4, 0)
+                        text:SetPoint("RIGHT", button, "RIGHT", -4, 0)
+                        text:SetJustifyH("LEFT")
+                    end
+                end)
+            end
+        end
+    end
+    return description
+end
+
 local function createGearButton()
-    local button = CreateFrame("Button", "ForeverGearSwitcherButton", UIParent, "UIPanelButtonTemplate")
-    button:SetSize(64, 28)
+    local button = CreateFrame("Button", "ForeverGearSwitcherButton", UIParent)
+    button:SetSize(36, 36)
     button:SetPoint("CENTER", UIParent, "CENTER", db.buttonX, db.buttonY)
-    button:SetText("Gear")
+    button:SetNormalTexture("Interface/PaperDollInfoFrame/UI-GearManager-Button")
+    button:SetPushedTexture("Interface/PaperDollInfoFrame/UI-GearManager-Button-Pushed")
+    button:SetHighlightTexture("Interface/Buttons/UI-MicroButton-Hilight", "ADD")
     button:SetMovable(true)
     button:SetClampedToScreen(true)
     button:RegisterForDrag("LeftButton")
@@ -285,7 +330,7 @@ local function createGearButton()
     end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("Forever Gear Switcher")
+        GameTooltip:SetText("Equipment Sets")
         GameTooltip:AddLine("Left-click: equipment sets", 1, 1, 1)
         GameTooltip:AddLine("Right-click: lock or unlock; drag when unlocked", 1, 1, 1)
         GameTooltip:AddLine(db.buttonLocked and "Locked" or "Unlocked", 1, 1, 1)
@@ -306,7 +351,7 @@ local function createGearButton()
             end
             for _, name in ipairs(names) do
                 local setName = name
-                menu:CreateButton(setName, function()
+                addSetMenuButton(menu, setName, function()
                     if InCombatLockdown() then
                         setStatus("Cannot equip a set during combat.")
                         print("|cff33ff99Forever Gear Switcher:|r Cannot equip a set during combat.")
@@ -332,8 +377,17 @@ local function refreshWindow()
     end
     window.enabled:SetChecked(db.enabled)
     window.suggestChanges:SetChecked(db.suggestChanges)
+    window.showSetIcons:SetChecked(db.showSetIcons)
     for _, rule in ipairs(rules) do
-        window.buttons[rule.key]:SetText(db[rule.key] or "None")
+        window.buttons[rule.key]:SetText((db[rule.key] or "None") .. "  ▼")
+        local position
+        for index, key in ipairs(db.ruleOrder) do
+            if key == rule.key then
+                position = index
+                break
+            end
+        end
+        window.priorities[rule.key]:SetText(tostring(position or "-"))
     end
     if not window.zoneName:HasFocus() then
         window.zoneName:SetText(db.zoneName)
@@ -347,23 +401,52 @@ local function refreshWindow()
     window.status:SetText(statusText)
 end
 
-local function cycleSet(key)
-    local names = getSetNames()
-    local nextName = names[1]
-    for index, name in ipairs(names) do
-        if name == db[key] then
-            nextName = names[index + 1]
+local function createSetDropdown(parent, key)
+    local dropdown = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    dropdown:SetSize(220, 24)
+    dropdown:SetScript("OnClick", function(self)
+        MenuUtil.CreateContextMenu(self, function(_, menu)
+            menu:CreateTitle("Choose an equipment set")
+            menu:CreateButton(db[key] == nil and "None  ✓" or "None", function()
+                db[key] = nil
+                refreshWindow()
+                evaluate(true)
+            end)
+            for _, name in ipairs(getSetNames()) do
+                local setName = name
+                local label = setName == db[key] and (setName .. "  ✓") or setName
+                addSetMenuButton(menu, label, function()
+                    db[key] = setName
+                    refreshWindow()
+                    evaluate(true)
+                end, setName)
+            end
+        end)
+    end)
+    return dropdown
+end
+
+local function moveRule(key, offset)
+    local currentIndex
+    for index, ruleKey in ipairs(db.ruleOrder) do
+        if ruleKey == key then
+            currentIndex = index
             break
         end
     end
-    db[key] = nextName
+    local targetIndex = currentIndex and currentIndex + offset
+    if not targetIndex or targetIndex < 1 or targetIndex > #db.ruleOrder then
+        return
+    end
+    db.ruleOrder[currentIndex], db.ruleOrder[targetIndex] = db.ruleOrder[targetIndex], db.ruleOrder[currentIndex]
+    lastTarget = nil
     refreshWindow()
     evaluate(true)
 end
 
 local function createWindow()
     local frame = CreateFrame("Frame", "ForeverGearSwitcherWindow", UIParent, "BasicFrameTemplateWithInset")
-    frame:SetSize(440, 425)
+    frame:SetSize(480, 455)
     frame:SetPoint("CENTER")
     frame:SetMovable(true)
     frame:EnableMouse(true)
@@ -385,8 +468,18 @@ local function createWindow()
     end)
     frame.enabled = enabled
 
+    local showSetIcons = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+    showSetIcons:SetPoint("TOPLEFT", 18, -62)
+    local iconLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    iconLabel:SetPoint("LEFT", showSetIcons, "RIGHT", 2, 0)
+    iconLabel:SetText("Show equipment set icons in menus")
+    showSetIcons:SetScript("OnClick", function(self)
+        db.showSetIcons = self:GetChecked() and true or false
+    end)
+    frame.showSetIcons = showSetIcons
+
     local suggestChanges = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
-    suggestChanges:SetPoint("TOPLEFT", 18, -62)
+    suggestChanges:SetPoint("TOPLEFT", 18, -89)
     local suggestLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     suggestLabel:SetPoint("LEFT", suggestChanges, "RIGHT", 2, 0)
     suggestLabel:SetText("Suggest set changes (show a popup)")
@@ -397,26 +490,36 @@ local function createWindow()
     frame.suggestChanges = suggestChanges
 
     local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("TOPLEFT", 22, -95)
-    hint:SetText("Click a set to cycle choices. Priority is top to bottom.")
+    hint:SetPoint("TOPLEFT", 22, -117)
+    hint:SetText("Rule order is priority. Use arrows to reorder.")
 
     frame.buttons = {}
+    frame.priorities = {}
     for index, rule in ipairs(rules) do
         local key = rule.key
         local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        label:SetPoint("TOPLEFT", 24, -108 - index * 30)
+        label:SetPoint("TOPLEFT", 24, -130 - index * 30)
         label:SetText(rule.label)
-        local button = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
-        button:SetSize(220, 24)
-        button:SetPoint("LEFT", label, "LEFT", 120, 0)
-        button:SetScript("OnClick", function()
-            cycleSet(key)
-        end)
+        local priority = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        priority:SetPoint("LEFT", label, "LEFT", 105, 0)
+        frame.priorities[key] = priority
+        local button = createSetDropdown(frame, key)
+        button:SetPoint("LEFT", label, "LEFT", 130, 0)
         frame.buttons[key] = button
+        local up = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        up:SetSize(26, 24)
+        up:SetPoint("LEFT", button, "RIGHT", 4, 0)
+        up:SetText("↑")
+        up:SetScript("OnClick", function() moveRule(key, -1) end)
+        local down = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+        down:SetSize(26, 24)
+        down:SetPoint("LEFT", up, "RIGHT", 2, 0)
+        down:SetText("↓")
+        down:SetScript("OnClick", function() moveRule(key, 1) end)
     end
 
     local zoneLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    zoneLabel:SetPoint("TOPLEFT", 24, -258)
+    zoneLabel:SetPoint("TOPLEFT", 24, -280)
     zoneLabel:SetText("Zone name")
     local zoneName = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
     zoneName:SetSize(210, 24)
@@ -437,7 +540,7 @@ local function createWindow()
 
     local forestZones = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
     forestZones:SetSize(370, 24)
-    forestZones:SetPoint("TOPLEFT", 24, -305)
+    forestZones:SetPoint("TOPLEFT", 24, -327)
     forestZones:SetAutoFocus(false)
     forestZones:SetMaxLetters(300)
     forestZones:SetTextInsets(4, 4, 0, 0)
@@ -454,7 +557,7 @@ local function createWindow()
 
     local wastelandZones = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
     wastelandZones:SetSize(370, 24)
-    wastelandZones:SetPoint("TOPLEFT", 24, -350)
+    wastelandZones:SetPoint("TOPLEFT", 24, -372)
     wastelandZones:SetAutoFocus(false)
     wastelandZones:SetMaxLetters(300)
     wastelandZones:SetTextInsets(4, 4, 0, 0)
@@ -470,7 +573,7 @@ local function createWindow()
     frame.wastelandZones = wastelandZones
 
     local status = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    status:SetPoint("TOPLEFT", 24, -390)
+    status:SetPoint("TOPLEFT", 24, -412)
     status:SetPoint("RIGHT", -24, 0)
     status:SetJustifyH("LEFT")
     frame.status = status
@@ -500,12 +603,26 @@ events:SetScript("OnEvent", function(_, event, name)
         db = ForeverGearSwitcherDB
         db.enabled = db.enabled == true
         db.zoneName = type(db.zoneName) == "string" and db.zoneName or ""
+        db.showSetIcons = db.showSetIcons ~= false
         db.suggestChanges = db.suggestChanges == true
         db.forestZones = type(db.forestZones) == "string" and db.forestZones or ""
         db.wastelandZones = type(db.wastelandZones) == "string" and db.wastelandZones or ""
         db.buttonLocked = db.buttonLocked ~= false
         db.buttonX = type(db.buttonX) == "number" and db.buttonX or 0
         db.buttonY = type(db.buttonY) == "number" and db.buttonY or 100
+        local validOrder, seen = {}, {}
+        for _, key in ipairs(type(db.ruleOrder) == "table" and db.ruleOrder or {}) do
+            if ruleByKey[key] and not seen[key] then
+                validOrder[#validOrder + 1] = key
+                seen[key] = true
+            end
+        end
+        for _, rule in ipairs(rules) do
+            if not seen[rule.key] then
+                validOrder[#validOrder + 1] = rule.key
+            end
+        end
+        db.ruleOrder = validOrder
         for _, rule in ipairs(rules) do
             if type(db[rule.key]) ~= "string" or db[rule.key] == "" then
                 db[rule.key] = nil
