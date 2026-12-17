@@ -8,11 +8,11 @@ local elapsedTime = 0
 local suggestionPopup
 local pendingSuggestion
 local getSetNames
-local biomeCacheValid
-local biomeCacheZone
-local biomeCacheSet
-local biomeCacheType
-local biomeCacheItem
+local zoneItemCacheValid
+local zoneItemCacheZone
+local zoneItemCacheSet
+local zoneItemCacheType
+local zoneItemCacheName
 
 local rules = {
     { key = "swimming", label = "Swimming" },
@@ -25,24 +25,7 @@ for _, rule in ipairs(rules) do
     ruleByKey[rule.key] = rule
 end
 
-local biomeZones = {
-    ["Elwynn Forest"] = { forest = true },
-    ["Ashenvale"] = { forest = true },
-    ["Mulgore"] = { forest = true },
-    ["Westfall"] = { forest = true },
-    ["Redridge Mountains"] = { forest = true },
-    ["Badlands"] = { wasteland = true },
-    ["Blasted Lands"] = { wasteland = true },
-    ["Desolace"] = { wasteland = true },
-    ["Durotar"] = { wasteland = true },
-    ["Silithus"] = { wasteland = true },
-}
-
-local biomeItems = {
-    [19120] = { forest = "Rune of the Guard Captain" },
-    [270225] = { forest = "Jewel of the Guard Captain" },
-    [277950] = { wasteland = "Wastewanderer Rations" },
-}
+local zoneData = ForeverGearSwitcherZoneData
 
 local function setStatus(message)
     statusText = message
@@ -51,13 +34,13 @@ local function setStatus(message)
     end
 end
 
-local function getBiomeTarget()
+local function getZoneItemTarget()
     local zone = GetRealZoneText()
-    if biomeCacheValid and biomeCacheZone == zone then
-        return biomeCacheSet, biomeCacheType, biomeCacheItem
+    if zoneItemCacheValid and zoneItemCacheZone == zone then
+        return zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName
     end
     local biomes = {}
-    for biome, enabled in pairs(biomeZones[zone] or {}) do
+    for biome, enabled in pairs(zoneData.biomeZones[zone] or {}) do
         biomes[biome] = enabled
     end
     for biome, field in pairs({ forest = "forestZones", wasteland = "wastelandZones" }) do
@@ -69,10 +52,15 @@ local function getBiomeTarget()
             end
         end
     end
+    local matchedZoneItems = zoneData.zoneItems[zone]
+    local matchedBattlegroundItems = zoneData.battlegroundZones[zone] and zoneData.battlegroundItems
     if not next(biomes) then
-        biomeCacheValid = true
-        biomeCacheZone = zone
-        biomeCacheSet, biomeCacheType, biomeCacheItem = nil, nil, nil
+        biomes = nil
+    end
+    if not biomes and not matchedZoneItems and not matchedBattlegroundItems then
+        zoneItemCacheValid = true
+        zoneItemCacheZone = zone
+        zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName = nil, nil, nil
         return nil
     end
 
@@ -85,22 +73,36 @@ local function getBiomeTarget()
                 itemIDs[#itemIDs + 1] = itemID
             end
             table.sort(itemIDs)
-            for _, biome in ipairs({ "forest", "wasteland" }) do
-                for _, itemID in ipairs(itemIDs) do
-                    local matchedBiomes = biomeItems[itemID]
-                    if biomes[biome] and matchedBiomes and matchedBiomes[biome] then
-                        biomeCacheValid = true
-                        biomeCacheZone = zone
-                        biomeCacheSet, biomeCacheType, biomeCacheItem = name, biome, matchedBiomes[biome]
-                        return biomeCacheSet, biomeCacheType, biomeCacheItem
+            if biomes then
+                for _, biome in ipairs({ "forest", "wasteland" }) do
+                    for _, itemID in ipairs(itemIDs) do
+                        local matchedBiomes = zoneData.biomeItems[itemID]
+                        if biomes[biome] and matchedBiomes and matchedBiomes[biome] then
+                            zoneItemCacheValid = true
+                            zoneItemCacheZone = zone
+                            zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName =
+                                name, "biome", matchedBiomes[biome]
+                            return zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName
+                        end
                     end
+                end
+            end
+            for _, itemID in ipairs(itemIDs) do
+                local itemName = (matchedZoneItems and matchedZoneItems[itemID])
+                    or (matchedBattlegroundItems and matchedBattlegroundItems[itemID])
+                if itemName then
+                    zoneItemCacheValid = true
+                    zoneItemCacheZone = zone
+                    zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName =
+                        name, "zone", itemName
+                    return zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName
                 end
             end
         end
     end
-    biomeCacheValid = true
-    biomeCacheZone = zone
-    biomeCacheSet, biomeCacheType, biomeCacheItem = nil, nil, nil
+    zoneItemCacheValid = true
+    zoneItemCacheZone = zone
+    zoneItemCacheSet, zoneItemCacheType, zoneItemCacheName = nil, nil, nil
 end
 
 local function getTarget()
@@ -117,9 +119,9 @@ local function getTarget()
             if db.zone and db.zoneName ~= "" and zone == db.zoneName then
                 return db.zone, zone, "configured", nil, key .. ":" .. zone
             end
-            local biomeSet, biome, itemName = getBiomeTarget()
-            if biomeSet then
-                return biomeSet, biome, "biome", itemName, key .. ":" .. zone
+            local itemSet, itemType, itemName = getZoneItemTarget()
+            if itemSet then
+                return itemSet, zone, itemType, itemName, key .. ":" .. zone
             end
         elseif key == "default" and db.default then
             return db.default, "Default rule", "default", nil, key
@@ -199,8 +201,8 @@ local function showSuggestion(name, context, itemName, targetType, contextKey)
     end
     pendingSuggestion = { name = name, contextKey = contextKey }
     suggestionPopup.title:SetText("Suggested gear change")
-    if targetType == "biome" then
-        suggestionPopup.message:SetText(name .. " contains " .. itemName .. ", recommended for " .. context .. " areas.")
+    if targetType == "biome" or targetType == "zone" then
+        suggestionPopup.message:SetText(name .. " contains " .. itemName .. ", recommended for " .. context .. ".")
     else
         local prompt
         if targetType == "mounted" then
@@ -564,7 +566,7 @@ local function createWindow()
     forestZones:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     forestZones:SetScript("OnEditFocusLost", function(self)
         db.forestZones = self:GetText()
-        biomeCacheValid = false
+        zoneItemCacheValid = false
         evaluate(true)
     end)
     local forestLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -581,7 +583,7 @@ local function createWindow()
     wastelandZones:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     wastelandZones:SetScript("OnEditFocusLost", function(self)
         db.wastelandZones = self:GetText()
-        biomeCacheValid = false
+        zoneItemCacheValid = false
         evaluate(true)
     end)
     local wastelandLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -661,7 +663,7 @@ events:SetScript("OnEvent", function(_, event, name)
         events:UnregisterEvent("ADDON_LOADED")
     elseif db then
         if event == "EQUIPMENT_SETS_CHANGED" then
-            biomeCacheValid = false
+            zoneItemCacheValid = false
         end
         refreshWindow()
         evaluate(true)
