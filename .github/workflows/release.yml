@@ -1,0 +1,74 @@
+name: Package and publish addon
+
+on:
+  push:
+    tags:
+      - "**"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test packaging
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+      - name: Package tagged version
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: python3 .github/scripts/package.py "$RELEASE_VERSION" dist/ForeverGearSwitcher.zip
+      - name: Save installable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ForeverGearSwitcher
+          path: dist/ForeverGearSwitcher.zip
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    if: ${{ vars.CURSEFORGE_PROJECT_ID != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ForeverGearSwitcher
+          path: dist
+      - name: Upload to CurseForge
+        env:
+          CURSEFORGE_API_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}
+          CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          CURSEFORGE_GAME_VERSIONS: ${{ vars.CURSEFORGE_GAME_VERSIONS }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$CURSEFORGE_API_TOKEN" ]]; then
+            echo "::error::Set the CURSEFORGE_API_TOKEN repository secret to enable publishing."
+            exit 1
+          fi
+          if [[ ! "$CURSEFORGE_PROJECT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::CURSEFORGE_PROJECT_ID must be a positive numeric project ID."
+            exit 1
+          fi
+          if ! jq -e 'type == "array" and length > 0 and all(.[]; type == "number" and . > 0 and . == floor)' \
+            <<< "$CURSEFORGE_GAME_VERSIONS" > /dev/null; then
+            echo "::error::CURSEFORGE_GAME_VERSIONS must be a JSON array of positive integer CurseForge game-version IDs."
+            exit 1
+          fi
+          jq -n \
+            --arg version "$RELEASE_VERSION" \
+            --argjson gameVersions "$CURSEFORGE_GAME_VERSIONS" \
+            '{
+              changelog: ("Release " + $version),
+              changelogType: "text",
+              displayName: $version,
+              gameVersions: $gameVersions,
+              releaseType: "release"
+            }' > metadata.json
+          curl --fail-with-body --silent --show-error \
+            --header "X-Api-Token: $CURSEFORGE_API_TOKEN" \
+            --form 'metadata=<metadata.json' \
+            --form 'file=@dist/ForeverGearSwitcher.zip' \
+            "https://wow.curseforge.com/api/projects/$CURSEFORGE_PROJECT_ID/upload-file"

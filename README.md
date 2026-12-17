@@ -32,3 +32,32 @@ The addon includes a small starter catalogue for Forest/Grassland and Wasteland 
 In `/fgs`, enable **Suggest set changes (show a popup)** to confirm a matching gear change instead of having automatic rules equip it immediately. The popup identifies the trigger (for example, “Equip [set] while mounted?”); biome suggestions name the matching biome and item. Equip applies the suggested set; Dismiss leaves your gear unchanged. The setting affects automatic and biome-driven changes, not manual choices from the gear button. Suggestions are deferred during combat. With suggestions off, matching sets are equipped automatically as usual.
 
 Zone matching uses the exact localized main-zone name returned by the client. Add other zone names, separated by commas, in the Forest/Grassland or Wasteland fields. Item detection uses an intentionally small starter item-ID catalogue; it is not a full database of every conditional item. Unknown items and zones aren't guessed, and adding more item IDs/biome tags requires extending that catalogue.
+
+## Release packaging and CurseForge publishing
+
+Push a tag to run the **Package and publish addon** GitHub Actions workflow:
+
+```sh
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+Every pushed tag creates a workflow artifact named `ForeverGearSwitcher` containing `ForeverGearSwitcher.zip`. Download and extract the artifact to get the installable ZIP. The package contains only the `ForeverGearSwitcher/` addon folder, with its TOC version set to the exact tag (including a leading `v`, if present). The source TOC and interface version are not changed. Packaging works without CurseForge credentials.
+
+To enable automatic publishing, create a CurseForge project and configure these under the GitHub repository's **Settings > Secrets and variables > Actions**:
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Secret | `CURSEFORGE_API_TOKEN` | A CurseForge upload API token with access to the project. |
+| Variable | `CURSEFORGE_PROJECT_ID` | The numeric CurseForge project ID. Setting this enables the publish job. |
+| Variable | `CURSEFORGE_GAME_VERSIONS` | A JSON array of supported CurseForge game-version IDs, such as `[12345]` (example only; replace with actual IDs). |
+
+Use the [CurseForge Upload API documentation](https://support.curseforge.com/en/support/solutions/articles/9000197321) and its game-versions endpoint (`https://wow.curseforge.com/api/game/versions`) to find valid IDs. These are CurseForge IDs, **not** TOC interface numbers. This addon targets WoW: Forever (`16001`); publishing is only possible if CurseForge accepts the project and has an appropriate supported game version. Do not select an unrelated version just to make the upload succeed.
+
+When enabled, publishing uploads the same ZIP as a CurseForge `release`, using the exact tag as the display name. Every tag, including prerelease-looking tags, is published as a release. Missing or invalid publishing configuration fails the publish job, but the packaged artifact remains available. Leave `CURSEFORGE_PROJECT_ID` unset to keep packaging only. CurseForge moderation may delay public availability.
+
+To build the same ZIP locally with Python 3:
+
+```sh
+python3 .github/scripts/package.py v1.2.3 dist/ForeverGearSwitcher.zip
+```
