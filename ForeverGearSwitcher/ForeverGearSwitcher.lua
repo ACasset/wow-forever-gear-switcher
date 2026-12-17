@@ -44,6 +44,10 @@ local function setStatus(message)
 end
 
 local function getActiveTalentGroup()
+    -- WoW Forever doesn't load the deprecated global aliases, so prefer the namespaced API.
+    if C_SpecializationInfo and type(C_SpecializationInfo.GetActiveSpecGroup) == "function" then
+        return C_SpecializationInfo.GetActiveSpecGroup()
+    end
     if type(GetActiveTalentGroup) == "function" then
         return GetActiveTalentGroup()
     end

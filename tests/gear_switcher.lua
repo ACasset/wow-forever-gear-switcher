@@ -198,4 +198,14 @@ assert(db.ruleOrder[2] == "default" and db.setOrder[1] == "Forest")
 local fresh = {}
 loadAddon(fresh)
 assert(ForeverGearSwitcherButton.parent == Minimap and not next(fresh.biomeOverrides))
+
+local specGroup = 1
+C_SpecializationInfo = { GetActiveSpecGroup = function() return specGroup end }
+zone, equipped = "Nowhere", nil
+events = loadAddon({ enabled = true, primarySpec = "Forest", secondarySpec = "Travel" })
+events:fire("OnUpdate", 0.5)
+assert(equipped == 2)
+specGroup = 2
+events:fire("OnEvent", "ACTIVE_TALENT_GROUP_CHANGED", 2, 1)
+assert(equipped == 3)
 print("Gear switcher scenarios passed")
