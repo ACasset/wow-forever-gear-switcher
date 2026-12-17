@@ -389,6 +389,19 @@ local function refreshWindow()
         end
         window.priorities[rule.key]:SetText(tostring(position or "-"))
     end
+    for index, key in ipairs(db.ruleOrder) do
+        local row = window.rows[key]
+        row.label:ClearAllPoints()
+        row.label:SetPoint("TOPLEFT", 24, -130 - index * 30)
+        row.priority:ClearAllPoints()
+        row.priority:SetPoint("LEFT", row.label, "LEFT", 105, 0)
+        row.dropdown:ClearAllPoints()
+        row.dropdown:SetPoint("LEFT", row.label, "LEFT", 130, 0)
+        row.up:ClearAllPoints()
+        row.up:SetPoint("LEFT", row.dropdown, "RIGHT", 4, 0)
+        row.down:ClearAllPoints()
+        row.down:SetPoint("LEFT", row.up, "RIGHT", 2, 0)
+    end
     if not window.zoneName:HasFocus() then
         window.zoneName:SetText(db.zoneName)
     end
@@ -495,27 +508,31 @@ local function createWindow()
 
     frame.buttons = {}
     frame.priorities = {}
-    for index, rule in ipairs(rules) do
-        local key = rule.key
+    frame.rows = {}
+    for _, key in ipairs(db.ruleOrder) do
+        local ruleKey = key
+        local rule = ruleByKey[ruleKey]
         local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        label:SetPoint("TOPLEFT", 24, -130 - index * 30)
         label:SetText(rule.label)
         local priority = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        priority:SetPoint("LEFT", label, "LEFT", 105, 0)
-        frame.priorities[key] = priority
-        local button = createSetDropdown(frame, key)
-        button:SetPoint("LEFT", label, "LEFT", 130, 0)
-        frame.buttons[key] = button
+        frame.priorities[ruleKey] = priority
+        local button = createSetDropdown(frame, ruleKey)
+        frame.buttons[ruleKey] = button
         local up = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
         up:SetSize(26, 24)
-        up:SetPoint("LEFT", button, "RIGHT", 4, 0)
         up:SetText("↑")
-        up:SetScript("OnClick", function() moveRule(key, -1) end)
+        up:SetScript("OnClick", function() moveRule(ruleKey, -1) end)
         local down = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
         down:SetSize(26, 24)
-        down:SetPoint("LEFT", up, "RIGHT", 2, 0)
         down:SetText("↓")
-        down:SetScript("OnClick", function() moveRule(key, 1) end)
+        down:SetScript("OnClick", function() moveRule(ruleKey, 1) end)
+        frame.rows[ruleKey] = {
+            label = label,
+            priority = priority,
+            dropdown = button,
+            up = up,
+            down = down,
+        }
     end
 
     local zoneLabel = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
