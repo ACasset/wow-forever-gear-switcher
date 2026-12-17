@@ -1,7 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.3.0
 
+- Show the equipped set with the rule that selected it, and the suggested set with its rule, under the settings title and in the gear button tooltip.
+- Turn **Rules** into a table with **Primary spec** and **Secondary spec** columns, so each rule picks a set per talent group. The new **Default gear** row replaces the Primary spec and Secondary spec rules and always applies last. Characters without dual specialization see only the primary column. A duplicate icon copies the primary value into the secondary cell.
+- Replace **Zones and biomes** with a biome-first **Biomes** tab. Select a biome to choose the set suggested there and to check or uncheck its zones. **Restore default zones** resets only the selected biome. **Custom zones** keeps the zones and set previously assigned to **Specific biomes**.
+- Biome sets take precedence over item matches. **Specific biomes** can be set to **Biome sets** or **Off** for each spec.
+- After you dismiss a **Specific biomes** suggestion, the addon won't suggest that set again until you leave the zone. **Retry** clears these dismissals.
+- Restyle the settings tabs so the selected tab connects to its page.
+- Move the minimap button slightly further from the minimap center.
+- Subzones checked only in **Custom zones** no longer hide their zone's biomes.
+- Migrate 1.2 settings automatically without changing which set each situation selects. Spec sets move to **Default gear**. Other rule sets apply to both specs, except where a higher spec rule previously made them unreachable. The Primary spec suggestion mode, or the Secondary spec mode when Primary used **Default**, becomes the **Default gear** mode.
 - Add a GitHub Actions workflow triggered by pushed tags to package only the `ForeverGearSwitcher/` folder as `ForeverGearSwitcher-<tag>.zip` and upload it as a downloadable artifact.
 - Correct release documentation to describe tag-based packaging without CurseForge publishing.
 
