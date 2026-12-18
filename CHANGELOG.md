@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Package version tags directly from the tag workflow after a pull request is merged, without relying on a tag-push event created with `GITHUB_TOKEN`.
+
 ## 1.4.0
 
 - Show or hide the minimap and floating buttons independently. Resize the unlocked floating button with its lower-right grip.
