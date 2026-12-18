@@ -2,21 +2,22 @@
 
 **Automatically switch your Blizzard Equipment Manager sets when your situation changes.**
 
-Forever Gear Switcher equips a saved gear set while swimming or mounted and can also change gear in each biome or selected zone, with separate choices for each talent group. Choose automatic switching or suggestions for each rule, or switch manually from the minimap.
+Forever Gear Switcher equips a saved gear set while swimming, mounted, or in a particular biome or zone. Choose automatic switching or suggestions for each rule, or switch manually from the minimap or floating button.
 
 ## Features
 
-- Switch equipment sets while swimming or mounted
-- Choose a set per rule for your **Primary spec** and **Secondary spec** in one table, and copy the primary choice with one click
+- Choose one swimming set and one mounted set, shared across specs
+- Choose **Default gear** and enable biome matching per spec, and copy primary settings with one click
 - Hide the secondary spec column on characters without dual specialization
-- Choose a set for each biome and customize its zones on a biome-first tab
-- Drag and drop rules to prioritize them
+- Assign sets to biomes, battlegrounds, Alterac Valley, the Plaguelands and associated dungeons, or your own location groups
+- Search locations by name and distinguish whole zones from subzones
+- Reorder rules and quick sets with a visible insertion line
 - Choose automatic or confirmation-popup behavior globally or per rule
 - Fall back to your active spec's **Default gear** when nothing else matches
-- See the equipped set with its rule and the suggested set under the settings title and in the minimap button tooltip
+- See the equipped set with its rule and the suggested set under the settings title and in either button's tooltip
 - Hover over the round minimap button or floating button for the addon version
-- Show icons, names, or both in a compact quick list and optionally keep it open after equipping
-- Save button positions, lock state and preferences per character
+- Show icons, names, or both in an outlined quick list and optionally keep it open after equipping
+- Show or hide the minimap and floating buttons independently, and move or resize the unlocked floating button
 - Suggest sets containing items that match the current zone or biome
 - Recognize battleground insignias in Alterac Valley, Arathi Basin, Darkspear Islands, and Warsong Gulch
 
@@ -24,30 +25,30 @@ Forever Gear Switcher equips a saved gear set while swimming or mounted and can 
 
 1. Create your equipment sets in Blizzard's Equipment Manager.
 2. Type `/fgs` to open Forever Gear Switcher.
-3. On **Rules**, choose equipment sets for swimming, mounting, and **Default gear** in the **Primary spec** column. If the character has dual specialization, fill the **Secondary spec** column or click the duplicate icon to copy the primary choice.
+3. On **Rules**, choose shared sets for swimming and mounting, and **Default gear** for each spec. On dual-spec characters, click the duplicate icon to copy a primary setting.
 4. Use **None** to leave a rule without an assigned set for that spec.
-5. Click **Edit biome sets** to choose a set for each biome.
+5. Click **Edit biome sets** to assign sets to biomes and location groups.
 6. Enable automatic switching.
 
-Rules are checked in displayed order, so the first match wins. Drag a rule name onto another row to change priority. **Default gear** applies when no other rule matches. Under its title, the settings window shows the equipped set with the rule that selected it and the suggested set on every tab.
+Rules are checked in displayed order, so the first match wins. Drag a rule name to the insertion line to change priority. **Default gear** applies when no other rule matches. Under its title, the settings window shows the equipped set with the rule that selected it and the suggested set on every tab.
 
-Settings from earlier versions migrate automatically without changing which set each situation selects.
+Settings from earlier versions migrate automatically. A swimming or mounted rule uses the old primary set if assigned, or the secondary set otherwise. Previous custom zone selections and their set become an **Imported locations** group.
 
 The addon leaves your current gear unchanged if no rule matches and does not automatically remember or restore previous gear. Repeated notifications on battleground entry won't trigger duplicate gear requests. If a set cannot be equipped, use **Retry** after checking its name and the required items.
 
 ## Suggestions
 
-Enable **Suggest set changes (show a popup)** to confirm a matching gear change. Rules can inherit this setting or override it individually with **Default**, **Suggest**, or **Auto**. The popup disappears as soon as combat starts or settings open. The addon rechecks the current match once combat ends and settings are closed.
+Enable **Suggest set changes (show a popup)** to confirm a matching gear change. Each rule offers **Global behavior**, **Override: suggest**, or **Override: auto-equip**. The popup disappears as soon as combat starts or settings open. The addon rechecks the current match once combat ends and settings are closed.
 
-**Dismiss** keeps your gear. A dismissed **Specific biomes** suggestion stays hidden until you leave the zone; **Retry** brings it back. **Equip** switches once. **Auto-equip** switches now and skips future prompts for that set alone, across all rules on this character. Uncheck the set on **Quick sets** to restore its normal rule behavior.
+**Dismiss** keeps your gear and suppresses that rule's suggestion for the set until you leave the zone or click **Retry**. Combat can hide an unanswered popup, but won't bring back a dismissed one. **Equip** switches once. **Auto-equip** switches now and, if successful, sets **Override: auto-equip** on the matching rule. Per-set exceptions on **Quick sets** remain separate.
 
-Open **Biomes** to see the ten biomes and **Custom zones** on the left, with markers for the ones that apply where you are. Select one to choose its suggested set and check or uncheck the zones it contains. **Restore default zones** resets just that biome. The list includes all 97 locations classified in the [WoW Forever guide](https://wowforever.be/fr/guides/biomes/), plus Barrow Deeps, Hyjal Summit, and your current zone and subzone. Your previous zone entries and their set move to **Custom zones** automatically.
+Open **Biomes & zones** to see terrain biomes and the **Alterac Valley**, **Battlegrounds**, and **Plaguelands and dungeons** groups. Use **New location group** to create your own. Select a group to assign an equipment set, then search and check its zones or subzones. **Restore default zones** resets membership for the selected built-in entry.
 
-**Specific biomes** uses the **Custom zones** set first, then the set of the first matching biome. Otherwise, the addon checks saved sets for matching biome and zone items. Recognized subzones such as Booty Bay have their own biomes. Set **Specific biomes** to **Off** for a spec to skip it.
+**Specific biomes** uses the first matching location group's set, then the first matching terrain biome's set. Otherwise, the addon checks saved sets for matching biome and zone items, including Alterac Valley insignias and Argent Dawn trinkets. Set **Specific biomes** to **Off** for a spec to skip it.
 
 ## Quick Gear Button
 
-Drag the button around the edge of the minimap or switch to floating mode on the **Quick sets** tab. Middle-click the floating button to lock or unlock it; settings update immediately. Left-click either button to see your sets, click a set to equip it, or right-click the button to open settings. On **Quick sets**, drag sets into your preferred order, choose icons, names, or both, and enable **Keep set list open after equipping** if you want the list to stay open.
+Choose which gear buttons to show on **Quick sets**. Drag the minimap button around the map, or middle-click the floating button to unlock it, then drag to move it or use its lower-right grip to resize it. Left-click either button to see your sets or right-click to open settings. You can still use `/fgs` if both buttons are hidden. **Quick sets** also controls the list order, display, and whether the list stays open after equipping.
 
 ## Combat
 
