@@ -53,7 +53,3 @@ Choose which gear buttons to show on **Quick sets**. Drag the minimap button aro
 ## Combat
 
 Gear cannot be changed during combat. Forever Gear Switcher applies the set that currently matches after combat ends. It does not replay outdated changes or queue manual selections made during combat.
-
-## Compatibility
-
-Forever Gear Switcher is designed for WoW: Forever and targets interface version `16001`.
