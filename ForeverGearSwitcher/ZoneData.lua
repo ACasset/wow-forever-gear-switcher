@@ -28,6 +28,12 @@ local battlegroundInsignias = {
     [209626] = "Insignia of the Horde",
 }
 
+local argentDawnItems = {
+    [12846] = "Argent Dawn Commission",
+    [13209] = "Seal of the Dawn",
+    [19812] = "Rune of the Dawn",
+}
+
 ForeverGearSwitcherZoneData = {
     battlegroundZones = {
         ["Alterac Valley"] = true,
@@ -36,6 +42,15 @@ ForeverGearSwitcherZoneData = {
         ["Warsong Gulch"] = true,
     },
     battlegroundItems = battlegroundInsignias,
+    -- Catalogue entries that are subzones, rather than zones or instances in their own right.
+    subzones = {
+        ["Blackrock Mountain"] = true,
+        ["Booty Bay"] = true,
+        ["Everlook"] = true,
+        ["Gadgetzan"] = true,
+        ["Gates of Ahn'Qiraj"] = true,
+        ["Thalanaar"] = true,
+    },
     -- https://wowforever.be/fr/guides/biomes/ (client spellings, including straight apostrophes)
     biomes = {
         { key = "forest", label = "Forest and Grassland" },
@@ -205,30 +220,22 @@ ForeverGearSwitcherZoneData = {
             [17908] = "Frostwolf Insignia Rank 5",
             [17909] = "Frostwolf Insignia Rank 6",
         },
-        ["Eastern Plaguelands"] = {
-            [12846] = "Argent Dawn Commission",
-            [13209] = "Seal of the Dawn",
-            [19812] = "Rune of the Dawn",
-        },
-        ["Western Plaguelands"] = {
-            [12846] = "Argent Dawn Commission",
-            [13209] = "Seal of the Dawn",
-            [19812] = "Rune of the Dawn",
-        },
-        ["Scholomance"] = {
-            [12846] = "Argent Dawn Commission",
-            [13209] = "Seal of the Dawn",
-            [19812] = "Rune of the Dawn",
-        },
-        ["Stratholme"] = {
-            [12846] = "Argent Dawn Commission",
-            [13209] = "Seal of the Dawn",
-            [19812] = "Rune of the Dawn",
-        },
-        ["Naxxramas"] = {
-            [12846] = "Argent Dawn Commission",
-            [13209] = "Seal of the Dawn",
-            [19812] = "Rune of the Dawn",
-        },
     },
 }
+
+local data = ForeverGearSwitcherZoneData
+data.locationGroups = {
+    { key = "alteracValley", label = "Alterac Valley" },
+    { key = "battlegrounds", label = "Battlegrounds" },
+    { key = "plaguelands", label = "Plaguelands and dungeons" },
+}
+data.defaultLocationGroups = {}
+for _, group in ipairs(data.locationGroups) do data.defaultLocationGroups[group.key] = true end
+for zone in pairs(data.battlegroundZones) do
+    data.biomeZones[zone].battlegrounds = true
+end
+data.biomeZones["Alterac Valley"].alteracValley = true
+for _, zone in ipairs({ "Eastern Plaguelands", "Western Plaguelands", "Scholomance", "Stratholme", "Naxxramas" }) do
+    data.biomeZones[zone].plaguelands = true
+    data.zoneItems[zone] = argentDawnItems
+end

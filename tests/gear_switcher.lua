@@ -3,10 +3,10 @@ local frames, choices = {}, {}
 local widget = {}
 local function noop() end
 for method in ([[
-    SetFrameStrata SetFrameLevel SetClampedToScreen SetBackdrop SetBackdropColor SetBackdropBorderColor
+    SetFrameStrata SetFrameLevel SetClampedToScreen SetBackdropColor SetBackdropBorderColor
     SetHighlightTexture SetAllPoints SetTextColor SetJustifyH SetWordWrap
     SetColorTexture SetAlpha SetMovable SetUserPlaced SetScrollChild SetVerticalScroll EnableMouse RegisterForDrag
-    RegisterForClicks LockHighlight UnlockHighlight StartMoving StopMovingOrSizing
+    RegisterForClicks StartMoving StopMovingOrSizing SetAutoFocus SetMaxLetters ClearFocus SetFocus
 ]]):gmatch("%S+") do
     widget[method] = noop
 end
@@ -45,7 +45,9 @@ function widget:SetChecked(value) self.checked = value end
 function widget:GetChecked() return self.checked end
 function widget:SetEnabled(value) self.enabled = value end
 function widget:SetTexture(value) self.texture = value end
+function widget:SetBackdrop(value) self.backdrop = value end
 function widget:SetText(value) self.text = value end
+function widget:GetText() return self.text or "" end
 function widget:SetShown(value)
     if value then self:Show() else self:Hide() end
 end
@@ -84,12 +86,16 @@ local function find(field, value)
     end
     error("Missing widget: " .. value)
 end
-local function drag(row, target)
-    target.hovered = true
+local cursorX, cursorY = 800, 400
+local function drag(row, target, before, marker)
+    target.y, cursorY = 450, before and 454 or 446
     row:fire("OnDragStart")
     row:fire("OnUpdate", 0.1)
+    assert(marker:IsShown() and marker.point[2] == target)
+    assert(marker.point[3] == (before and "TOPRIGHT" or "BOTTOMRIGHT"))
     row:fire("OnDragStop")
-    target.hovered = false
+    assert(not marker:IsShown())
+    target.y, cursorY = nil, 400
 end
 
 MenuUtil = {
@@ -107,7 +113,7 @@ function IsSwimming() return swimming end
 function IsMounted() return mounted end
 function GetRealZoneText() return zone end
 function GetSubZoneText() return subzone end
-function GetCursorPosition() return 800, 400 end
+function GetCursorPosition() return cursorX, cursorY end
 function InCombatLockdown() return combat end
 local sets = { "Dunes", "Forest", "Travel" }
 local items = { 274648, 19120, 279863 }
@@ -158,7 +164,7 @@ local function loadAddon(db)
     return events
 end
 
--- 1.2.1 settings migrate to rule columns, biome sets and Custom zones.
+-- 1.2.1 settings migrate to rule columns, biome sets and an imported group.
 local db = {
     enabled = true, zone = "Travel", zoneName = "Old Zone",
     forestZones = " Other, Old Zone, ", wastelandZones = "Old Zone, Elwynn Forest",
@@ -166,12 +172,12 @@ local db = {
     ruleOrder = { "default", "zone", "swimming", "mounted", "primarySpec", "secondarySpec" },
 }
 local events = loadAddon(db)
-assert(db.selectedZones["Old Zone"] and db.biomeOverrides.Other.forest)
+assert(db.biomeOverrides["Old Zone"].custom and db.biomeOverrides.Other.forest)
 assert(db.biomeOverrides["Old Zone"].forest and db.biomeOverrides["Old Zone"].wasteland)
 assert(db.biomeOverrides["Elwynn Forest"].forest and db.biomeOverrides["Elwynn Forest"].wasteland)
 assert(not db.zoneName and not db.forestZones and not db.wastelandZones)
 assert(not db.default and db.suggestChangesByRule.default == nil)
-assert(table.concat(db.ruleOrder, ",") == "zone,swimming,mounted" and db.schemaVersion == 2)
+assert(table.concat(db.ruleOrder, ",") == "zone,swimming,mounted" and db.schemaVersion == 3)
 assert(db.biomeSets.custom == "Travel" and not db.zone and db.zoneEnabled[1] and db.zoneEnabled[2])
 assert(not next(db.ruleSets.swimming) and not next(db.ruleSets.fallback))
 events:fire("OnUpdate", 0.5)
@@ -203,6 +209,7 @@ settings.quickSetsTab.tab:click()
 checkTab(settings, settings.quickSetsTab)
 gear:click("LeftButton")
 local quick = find("itemName", "Dunes")
+assert(quick.parent.backdrop.edgeFile and quick.parent.backdrop.edgeSize == 1)
 for _, frame in ipairs(frames) do assert(frame.itemName ~= "Settings") end
 assert(quick.icon.shown and not quick.label.shown)
 quick:click()
@@ -212,23 +219,49 @@ settings.buttonDisplay:click()
 choices["Names only"]()
 assert(not quick.icon.shown and quick.label.text == "Dunes")
 settings.floatingButton:click(true)
+assert(gear:IsShown() and ForeverGearSwitcherFloatingButton:IsShown())
+local mapGear = gear
+gear = ForeverGearSwitcherFloatingButton
 assert(gear.point[2] == UIParent and gear.point[4] == 15 and gear.point[5] == -26)
-assert(not gear.border:IsShown() and not gear.normal.mask and not gear.pushed.mask)
+assert(not gear.border and not gear.normal.mask and not gear.pushed.mask)
+mapGear:click("LeftButton")
+assert(quick.parent.point[2] == mapGear)
+gear:click("LeftButton")
+assert(quick.parent:IsShown() and quick.parent.point[2] == gear)
+settings.minimapButton:click(false)
+assert(not mapGear:IsShown() and gear:IsShown() and quick.parent:IsShown())
 equippedLine, suggestedLine = tooltipLines(gear)
 assert(equippedLine == settings.equipped.text and suggestedLine == settings.suggested.text)
+assert(not gear.resize:IsShown())
 gear:click("MiddleButton")
-assert(not settings.buttonLocked.checked and not db.buttonLocked)
+assert(not settings.buttonLocked.checked and not db.buttonLocked and gear.resize:IsShown())
+gear.resize:fire("OnDragStart")
+cursorX, cursorY = 810, 390
+gear.resize:fire("OnUpdate")
+assert(db.buttonSize == 56 and gear:GetWidth() == 56 and gear:GetHeight() == 56)
+cursorX = 1000
+gear.resize:fire("OnUpdate")
+assert(db.buttonSize == 96)
+cursorX = 700
+gear.resize:fire("OnUpdate")
+assert(db.buttonSize == 24)
+cursorX, cursorY = 810, 390
+gear.resize:fire("OnUpdate")
+gear.resize:fire("OnDragStop")
+cursorX, cursorY = 800, 400
 gear:fire("OnDragStart")
 gear.x, gear.y = 840, 560
 gear:fire("OnDragStop")
 assert(db.buttonX == 240 and db.buttonY == 160)
 gear:click("MiddleButton")
-assert(settings.buttonLocked.checked and db.buttonLocked)
+assert(settings.buttonLocked.checked and db.buttonLocked and not gear.resize:IsShown())
 settings.floatingButton:click(false)
-assert(gear.parent == Minimap and gear.point[4] == 83)
-assert(gear.border:IsShown() and gear.normal.mask and gear.pushed.mask)
+assert(not gear:IsShown() and not mapGear:IsShown())
+settings.minimapButton:click(true)
+assert(mapGear:IsShown() and mapGear.parent == Minimap and mapGear.point[4] == 83)
+assert(mapGear.border:IsShown() and mapGear.normal.mask and mapGear.pushed.mask)
 settings.floatingButton:click(true)
-assert(gear.point[4] == 240 and gear.point[5] == 160)
+assert(gear:IsShown() and gear.point[4] == 240 and gear.point[5] == 160)
 settings.buttonDisplay:click()
 choices["Icons and names"]()
 gear:click("LeftButton")
@@ -300,8 +333,8 @@ assert(editor.selectedBiome == "desert" and editor.rows[1].check.checked)
 biomeRow("custom"):click()
 assert(not editor.reset:IsShown() and editor.setDropdown.text == "Travel")
 zoneRow("Tanaris").check:click(true)
-assert(equipped == 3 and db.selectedZones.Tanaris and db.selectedZones["Old Zone"])
-assert(settings.equipped.text:find("Travel") and settings.equipped.text:find("Tanaris (Custom zones)", 1, true))
+assert(equipped == 3 and db.biomeOverrides.Tanaris.custom and db.biomeOverrides["Old Zone"].custom)
+assert(settings.equipped.text:find("Travel") and settings.equipped.text:find("Tanaris (Imported locations)", 1, true))
 subzone = "Gadgetzan"
 events:fire("OnUpdate", 0.5)
 assert(settings.status.text == "Equipped: Travel")
@@ -319,25 +352,28 @@ local order = settings.quickSetsTab
 order.tab:click()
 checkTab(settings, order)
 order.scroll.hovered = true
-drag(order.rows[1], order.rows[3])
+drag(order.rows[1], order.rows[3], false, order.dropMarker)
 assert(table.concat(db.setOrder, ",") == "Forest,Travel,Dunes" and equipped == 2)
 settings.rulesTab.tab:click()
 checkTab(settings, settings.rulesTab)
-drag(settings.rows.mounted, settings.rows.zone)
+settings.rulesTab.hovered = true
+drag(settings.rows.mounted, settings.rows.zone, true, settings.dropMarker)
 assert(table.concat(db.ruleOrder, ",") == "mounted,zone,swimming" and settings.rows.mounted.label.text:find("^1%."))
-assert(settings.rows.mounted.cells[2]:IsShown() and settings.secondaryHeader:IsShown())
-settings.rows.mounted.cells[2]:click()
+assert(settings.rows.mounted.shared:IsShown() and settings.secondaryHeader:IsShown())
+settings.rows.mounted.cells[1]:click()
 choices["|T3:16:16|t Travel"]()
-assert(db.ruleSets.mounted[2] == "Travel" and not db.ruleSets.mounted[1])
+assert(db.ruleSets.mounted[1] == "Travel" and not db.ruleSets.mounted[2])
 loadAddon(db)
 assert(db.biomeOverrides.Tanaris.forest and db.floatingButton and db.buttonDisplay == "BOTH" and db.keepSetListOpen)
-assert(db.ruleOrder[1] == "mounted" and db.ruleSets.mounted[2] == "Travel" and db.setOrder[1] == "Forest")
-assert(db.biomeSets.custom == "Travel" and db.selectedZones["Old Zone"])
+assert(db.ruleOrder[1] == "mounted" and db.ruleSets.mounted[1] == "Travel" and db.setOrder[1] == "Forest")
+assert(db.biomeSets.custom == "Travel" and db.biomeOverrides["Old Zone"].custom and #db.customBiomes == 1)
+assert(db.buttonSize == 56 and ForeverGearSwitcherFloatingButton:GetWidth() == 56 and db.showMinimapButton)
 local fresh = {}
 loadAddon(fresh)
 assert(ForeverGearSwitcherButton.parent == Minimap and not next(fresh.biomeOverrides) and not fresh.keepSetListOpen)
-assert(fresh.schemaVersion == 2 and table.concat(fresh.ruleOrder, ",") == "swimming,mounted,zone")
+assert(fresh.schemaVersion == 3 and table.concat(fresh.ruleOrder, ",") == "swimming,mounted,zone")
 assert(fresh.zoneEnabled[1] and fresh.zoneEnabled[2] and not next(fresh.biomeSets))
+assert(not next(fresh.customBiomes) and ForeverGearSwitcherButton:IsShown() and not ForeverGearSwitcherFloatingButton:IsShown())
 
 local specGroup, specCount = 1, 2
 C_SpecializationInfo = {
@@ -360,13 +396,19 @@ assert(equipped == 2)
 ForeverGearSwitcherButton:click("RightButton")
 settings = ForeverGearSwitcherWindow
 local swim = settings.rows.swimming
-assert(swim.cells[2]:IsShown() and swim.copy:IsShown() and settings.secondaryHeader:IsShown())
+assert(not swim.cells[2] and not swim.copy and swim.shared:IsShown() and settings.secondaryHeader:IsShown())
 assert(settings.fallbackRow.cells[1].text == "Forest" and settings.fallbackRow.cells[2].text == "Travel")
 swim.cells[1]:click()
 choices["|T1:16:16|t Dunes"]()
 assert(specs.ruleSets.swimming[1] == "Dunes" and not specs.ruleSets.swimming[2])
-swim.copy:click()
-assert(specs.ruleSets.swimming[2] == "Dunes" and swim.cells[2].text == "Dunes")
+swimming, specGroup = true, 2
+events:fire("OnEvent", "ACTIVE_TALENT_GROUP_CHANGED")
+assert(equipped == 1 and not settings.equipped.text:find("Secondary spec"))
+specGroup = 1
+events:fire("OnEvent", "ACTIVE_TALENT_GROUP_CHANGED")
+assert(equipped == 1)
+swimming = false
+events:fire("OnUpdate", 0.5)
 settings.rows.zone.cells[2]:click()
 choices.Off()
 assert(specs.zoneEnabled[2] == false and settings.rows.zone.cells[2].text == "Off")
@@ -375,12 +417,12 @@ assert(specs.zoneEnabled[2] == true and settings.rows.zone.cells[2].text == "Bio
 -- Without dual specialization, only the primary column is shown.
 specCount = 1
 events:fire("OnEvent", "PLAYER_TALENT_UPDATE")
-assert(swim.cells[1]:IsShown() and not swim.cells[2]:IsShown() and not swim.copy:IsShown())
+assert(swim.cells[1]:IsShown() and not swim.shared:IsShown())
 assert(not settings.fallbackRow.cells[2]:IsShown() and not settings.secondaryHeader:IsShown())
 assert(settings.equipped.text:find("Default gear") and not settings.equipped.text:find("Primary spec"))
 settings:Hide()
 
--- Rules below a configured spec rule never matched in that spec, so migration keeps them unused there.
+-- Zone rules retain their old availability; activity sets now apply to both specs.
 specCount = 2
 local legacy = {
     enabled = true, swimming = "Forest", mounted = "Travel", zone = "Travel",
@@ -389,7 +431,7 @@ local legacy = {
     suggestChangesByRule = { primarySpec = false, secondarySpec = true, mounted = true, zone = "bad" },
 }
 events = loadAddon(legacy)
-assert(legacy.ruleSets.swimming[1] == "Forest" and legacy.ruleSets.swimming[2] == "Forest")
+assert(legacy.ruleSets.swimming[1] == "Forest" and legacy.ruleSets.swimming[2] == nil)
 assert(legacy.ruleSets.mounted[1] == "Travel" and legacy.ruleSets.mounted[2] == nil)
 assert(legacy.zoneEnabled[1] == true and legacy.zoneEnabled[2] == false)
 assert(legacy.ruleSets.fallback[1] == "Forest" and legacy.ruleSets.fallback[2] == "Dunes")
@@ -399,17 +441,29 @@ assert(legacy.suggestChangesByRule.zone == nil and legacy.suggestChangesByRule.p
 assert(not legacy.swimming and not legacy.mounted and not legacy.zone and not legacy.primarySpec)
 specGroup, mounted, equipped = 2, true, nil
 events:fire("OnUpdate", 0.5)
-assert(equipped == 1)
+local legacyPopup = find("text", "Suggested gear change").parent
+assert(not equipped and legacyPopup:IsShown() and legacyPopup.message.text == "Equip Travel while mounted?")
 specGroup = 1
 events:fire("OnUpdate", 0.5)
-local legacyPopup = find("text", "Suggested gear change").parent
-assert(equipped == 1 and legacyPopup:IsShown() and legacyPopup.message.text == "Equip Travel while mounted?")
+assert(not equipped and legacyPopup:IsShown() and legacyPopup.message.text == "Equip Travel while mounted?")
 find("text", "Dismiss"):click()
 specGroup, mounted = 1, false
 legacy.ruleSets.mounted[2] = "Dunes"
 loadAddon(legacy)
-assert(legacy.ruleSets.mounted[2] == "Dunes" and legacy.zoneEnabled[2] == false)
+assert(legacy.ruleSets.mounted[2] == nil and legacy.zoneEnabled[2] == false)
 specCount = 1
+
+local previous = {
+    schemaVersion = 2, floatingButton = true, selectedZones = { ["Alterac Valley"] = true },
+    biomeOverrides = { ["Alterac Valley"] = { snowy = true } }, biomeSets = { custom = "Forest" },
+    ruleSets = { swimming = { "Forest", "Dunes" }, mounted = { [2] = "Travel" } },
+}
+loadAddon(previous)
+assert(previous.ruleSets.swimming[1] == "Forest" and not previous.ruleSets.swimming[2])
+assert(previous.ruleSets.mounted[1] == "Travel" and not previous.ruleSets.mounted[2])
+assert(previous.biomeSets.custom == "Forest" and previous.biomeOverrides["Alterac Valley"].custom)
+assert(previous.biomeOverrides["Alterac Valley"].battlegrounds and previous.biomeOverrides["Alterac Valley"].alteracValley)
+assert(not ForeverGearSwitcherButton:IsShown() and ForeverGearSwitcherFloatingButton:IsShown())
 
 zone, equipped = "Tanaris", nil
 local suggestions = { enabled = true, suggestChanges = true, mounted = "Travel", swimming = "Forest" }
@@ -427,13 +481,14 @@ events:fire("OnUpdate", 0.5)
 assert(not popup:IsShown() and not equipped)
 combat = false
 events:fire("OnEvent", "PLAYER_REGEN_ENABLED")
-assert(popup:IsShown() and popup.message.text:find("Travel") and not equipped and popup.hint.text == "")
+assert(popup:IsShown() and popup.message.text:find("Travel") and not equipped)
 mounted = false
 events:fire("OnUpdate", 0.5)
 gear = ForeverGearSwitcherButton
 gear:click("RightButton")
 settings = ForeverGearSwitcherWindow
 assert(not popup:IsShown() and settings.suggested.text:find("Dunes") and settings.suggested.text:find("The Desert Rose"))
+assert(settings.status.text == "")
 assert(settings.equipped.text:find("none of your saved sets"))
 settings.biomesTab.tab:click()
 mounted = true
@@ -443,7 +498,18 @@ assert(suggestedTooltip(gear) == settings.suggested.text)
 swimming = true
 SlashCmdList.FOREVERGEARSWITCHER()
 assert(popup:IsShown() and popup.message.text:find("Forest") and popup.message.text:find("swimming"))
+combat = true
+events:fire("OnEvent", "PLAYER_REGEN_DISABLED")
+assert(not popup:IsShown())
+combat = false
+events:fire("OnEvent", "PLAYER_REGEN_ENABLED")
+assert(popup:IsShown() and popup.message.text:find("swimming"))
 dismiss:click()
+combat = true
+events:fire("OnEvent", "PLAYER_REGEN_DISABLED")
+combat = false
+events:fire("OnEvent", "PLAYER_REGEN_ENABLED")
+assert(not popup:IsShown() and not equipped and suggestedTooltip(gear):find("dismissed while in Tanaris"))
 swimming = false
 SlashCmdList.FOREVERGEARSWITCHER()
 assert(settings.suggested.text:find("Mounted"))
@@ -473,17 +539,26 @@ assert(equipped == 3 and not next(suggestions.autoEquipSets))
 mounted = false
 events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
 autoEquip:click()
-assert(not popup:IsShown() and equipped == 1 and suggestions.autoEquipSets.Dunes)
+assert(not popup:IsShown() and equipped == 1 and suggestions.suggestChangesByRule.zone == false)
+assert(not next(suggestions.autoEquipSets))
 zone = "Elwynn Forest"
 events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
-assert(popup:IsShown() and popup.message.text:find("Forest") and equipped == 1)
+assert(not popup:IsShown() and equipped == 2)
 gear:click("RightButton")
+assert(settings.rows.zone.mode.text == "Override: auto-equip" and settings.rows.mounted.mode.text == "Global behavior")
+settings.rows.zone.mode:click()
+choices["Override: suggest"]()
+assert(settings.rows.zone.mode.text == "Override: suggest")
+settings.rows.zone.mode:click()
+choices["Global behavior"]()
+assert(settings.rows.zone.mode.text == "Global behavior" and suggestions.suggestChangesByRule.zone == nil)
 settings.enabled:click(false)
 settings:Hide()
-assert(not popup:IsShown() and equipped == 1)
+assert(not popup:IsShown() and equipped == 2)
 
 suggestions.enabled, suggestions.ruleSets.mounted = true, { "Dunes" }
 suggestions.suggestChangesByRule.mounted = true
+suggestions.autoEquipSets.Dunes = true -- Existing per-set exceptions remain independent of rule overrides.
 swimming, mounted, equipped = false, true, nil
 events = loadAddon(suggestions)
 events:fire("OnUpdate", 0.5)
@@ -493,7 +568,7 @@ settings = ForeverGearSwitcherWindow
 order = settings.quickSetsTab
 order.tab:click()
 order.scroll.hovered = true
-drag(order.rows[1], order.rows[3])
+drag(order.rows[1], order.rows[3], false, order.dropMarker)
 assert(order.rows[3].autoEquip.checked and not order.rows[1].autoEquip.checked)
 order.rows[3].autoEquip:click(false)
 settings:Hide()
@@ -505,9 +580,10 @@ local useSet = C_EquipmentSet.UseEquipmentSet
 C_EquipmentSet.UseEquipmentSet = function() return false end
 find("text", "Auto-equip"):click()
 C_EquipmentSet.UseEquipmentSet = useSet
-assert(not next(suggestions.autoEquipSets) and settings.status.text:find("Could not equip Dunes"))
+assert(not next(suggestions.autoEquipSets) and suggestions.suggestChangesByRule.mounted == true
+    and settings.status.text:find("Could not equip Dunes"))
 
--- Dismissing a Specific biomes suggestion lasts until the player leaves the main zone.
+-- Dismissing a suggestion lasts until the player leaves the main zone, without hiding other rules.
 zone, subzone, mounted, swimming, equipped, items[1] = "Tanaris", "", false, false, nil, 274648
 events = loadAddon({ enabled = true, suggestChanges = true, mounted = "Travel" })
 events:fire("OnUpdate", 0.5)
@@ -598,5 +674,55 @@ assert(equipped == 2)
 sets[3] = "PvP"
 events:fire("OnEvent", "EQUIPMENT_SETS_CHANGED")
 assert(equipped == 3)
+
+-- A dedicated group takes precedence over the generic battleground group, even in a subzone.
+local groups = { schemaVersion = 3, enabled = true, biomeSets = {
+    alteracValley = "Dunes", battlegrounds = "Forest", plaguelands = "PvP",
+} }
+zone, subzone, equipped = "Alterac Valley", "Frostwolf Keep", nil
+events = loadAddon(groups)
+events:fire("OnEvent", "PLAYER_ENTERING_WORLD")
+assert(equipped == 1)
+zone, subzone = "Arathi Basin", ""
+events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
+assert(equipped == 2)
+for _, location in ipairs({ "Eastern Plaguelands", "Western Plaguelands", "Scholomance", "Stratholme", "Naxxramas" }) do
+    zone, equipped = location, nil
+    events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
+    assert(equipped == 3)
+end
+zone, subzone = "Tanaris", "A Newly Visited Subzone"
+events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
+ForeverGearSwitcherButton:click("RightButton")
+settings = ForeverGearSwitcherWindow
+editor = settings.biomesTab
+editor.tab:click()
+find("text", "New location group"):click()
+local nameInput = find("text", "")
+assert(nameInput.scripts.OnEnterPressed)
+nameInput:SetText("  My route  ")
+nameInput:fire("OnEnterPressed")
+local customKey = groups.customBiomes[1].key
+assert(editor.selectedBiome == customKey and editor.heading.text == "My route" and not biomeRow("custom"))
+editor.search:SetText("aLtErAc")
+editor.search:fire("OnTextChanged")
+assert(zoneRow("Alterac Valley").kind.text == "Zone" and not zoneRow("Gadgetzan"))
+editor.search:SetText("visited")
+editor.search:fire("OnTextChanged")
+assert(zoneRow(subzone).kind.text == "Subzone" and not zoneRow("Alterac Valley"))
+zoneRow(subzone):click()
+editor.setDropdown:click()
+choices["|T2:16:16|t Forest"]()
+assert(groups.biomeSets[customKey] == "Forest" and equipped == 2)
+editor.search:SetText("[not a Lua pattern")
+editor.search:fire("OnTextChanged")
+assert(editor.empty:IsShown() and not zoneRow(subzone))
+zone, subzone, equipped = "Tanaris", "", nil
+events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
+assert(not equipped)
+subzone = "A Newly Visited Subzone"
+events = loadAddon(groups)
+events:fire("OnEvent", "PLAYER_ENTERING_WORLD")
+assert(equipped == 2 and groups.customBiomes[1].label == "My route")
 
 print("Gear switcher scenarios passed")

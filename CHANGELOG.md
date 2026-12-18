@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+
+- Show or hide the minimap and floating buttons independently. Resize the unlocked floating button with its lower-right grip.
+- Use one swimming set and one mounted set across both specs. Existing profiles keep the primary set if configured, otherwise the secondary set.
+- Add searchable zone and subzone lists, built-in groups for Battlegrounds, Alterac Valley, and the Plaguelands and associated dungeons, and a **New location group** button. Existing custom-zone assignments migrate to **Imported locations**.
+- Rename rule modes to **Global behavior**, **Override: suggest**, and **Override: auto-equip**. The suggestion popup's **Auto-equip** action now saves the matching rule's override.
+- Remove the redundant suggestion status from the settings footer, show an insertion line when reordering rules or quick sets, and outline the quick sets menu.
+- Use the supplied addon icon in WoW's AddOns list.
+- Keep dismissed suggestions hidden when combat ends. Unanswered suggestions can still return if they match after combat.
+
 ## 1.3.0
 
 - Show the equipped set with the rule that selected it, and the suggested set with its rule, under the settings title and in the gear button tooltip.
