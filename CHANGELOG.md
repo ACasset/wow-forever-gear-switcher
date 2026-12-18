@@ -1,9 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Automatically create a lightweight `v<version>` tag from the TOC version when a pull request is merged, unless the tag already exists.
-
 ## 1.4.0
 
 - Show or hide the minimap and floating buttons independently. Resize the unlocked floating button with its lower-right grip.
