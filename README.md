@@ -53,7 +53,7 @@ Names must match the client's zone text. The guide uses English names; the picke
 
 ## Local checks
 
-Run `lua5.1 tests/gear_switcher.lua` from the repository root to exercise the addon with mocked game APIs.
+Run `lua5.1 tests/gear_switcher.lua` from the repository root to exercise the addon with mocked game APIs. Run `ruby tests/package.rb` to check the workflow's artifact layout.
 
 ## Release packaging
 
@@ -66,7 +66,7 @@ git tag v1.4.0
 git push origin v1.4.0
 ```
 
-The packaging workflow creates an artifact named `ForeverGearSwitcher-<tag>` containing `ForeverGearSwitcher-<tag>.zip`. Download the installable ZIP from the workflow run's artifacts. It contains only the `ForeverGearSwitcher/` addon folder. No publishing credentials are required. Tags containing `/` cannot be used as ZIP filenames.
+The packaging workflow creates an artifact named `ForeverGearSwitcher-<tag>`. Download its ZIP from the workflow run's artifacts; the ZIP directly contains the `ForeverGearSwitcher/` addon folder, with no nested ZIP. No publishing credentials are required. Tags containing `/` cannot be used as artifact names.
 
 To build an installable ZIP locally using the checked-in TOC version, run this from the repository root:
 
