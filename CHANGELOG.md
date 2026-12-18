@@ -1,11 +1,3 @@
-# Changelog
-
-## Unreleased
-
-- Download the addon artifact as a single ZIP containing the addon folder directly, instead of a ZIP inside another ZIP.
-- Package version tags directly from the tag workflow after a pull request is merged, without relying on a tag-push event created with `GITHUB_TOKEN`.
-- Fix chained packaging to name the artifact for the version tag rather than the calling branch.
-
 ## 1.4.0
 
 - Show or hide the minimap and floating buttons independently. Resize the unlocked floating button with its lower-right grip.
