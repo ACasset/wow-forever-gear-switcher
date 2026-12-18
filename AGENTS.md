@@ -5,3 +5,4 @@
 - Maintain a CHANGELOG.md with the changes.
 - Always keep the README.md and the DESCRIPTION.md up to date with the features.
 - CHANGELOG.md and DESCRIPTION.md are meant for CurseForge users; keep them user-facing and do not include technical or developer details.
+- Always create a PR when you are finished developing new features.
