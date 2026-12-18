@@ -1,0 +1,49 @@
+name: Tag merged version
+
+on:
+  pull_request:
+    types:
+      - closed
+
+permissions:
+  contents: write
+
+jobs:
+  tag-version:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out merged source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - name: Create version tag if missing
+        shell: bash
+        env:
+          MERGE_COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          VERSION="$(awk -F': *' '$1 == "## Version" { print $2; exit }' ForeverGearSwitcher/ForeverGearSwitcher.toc)"
+          if [[ -z "$VERSION" ]]; then
+            echo "::error::Could not find a version in ForeverGearSwitcher/ForeverGearSwitcher.toc."
+            exit 1
+          fi
+
+          TAG="v${VERSION}"
+          git fetch --tags origin
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            echo "Tag $TAG already exists; leaving it unchanged."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "$TAG" "$MERGE_COMMIT"
+          if ! git push origin "refs/tags/$TAG"; then
+            REMOTE_TAG="$(git ls-remote --tags origin "refs/tags/$TAG")" || exit 1
+            if [[ -n "$REMOTE_TAG" ]]; then
+              echo "Tag $TAG was created concurrently; leaving it unchanged."
+              exit 0
+            fi
+            exit 1
+          fi
