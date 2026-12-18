@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Package version tags directly from the tag workflow after a pull request is merged, without relying on a tag-push event created with `GITHUB_TOKEN`.
+- Fix chained packaging to upload the ZIP named for the version tag rather than the calling branch.
 
 ## 1.4.0
 

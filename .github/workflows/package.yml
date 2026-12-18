@@ -17,6 +17,8 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - name: Check out tagged source
         uses: actions/checkout@v4
@@ -26,8 +28,6 @@ jobs:
 
       - name: Create addon ZIP
         shell: bash
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           if [[ "$TAG" == */* ]]; then
             echo "::error::Tag names containing '/' cannot be used in the ZIP filename."
@@ -38,7 +38,7 @@ jobs:
       - name: Upload addon ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: ForeverGearSwitcher-${{ github.ref_name }}
-          path: ForeverGearSwitcher-${{ github.ref_name }}.zip
+          name: ForeverGearSwitcher-${{ env.TAG }}
+          path: ForeverGearSwitcher-${{ env.TAG }}.zip
           if-no-files-found: error
           compression-level: 0
