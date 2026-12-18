@@ -57,16 +57,16 @@ Run `lua5.1 tests/gear_switcher.lua` from the repository root to exercise the ad
 
 ## Release packaging
 
-Push a tag to run the **Package addon** GitHub Actions workflow:
+When a pull request is merged, the **Tag merged version** workflow reads `## Version` from `ForeverGearSwitcher/ForeverGearSwitcher.toc`, creates the lightweight version tag at the merge commit if it does not already exist, then explicitly calls the **Package addon** workflow to package that tag. This chain works even though a tag pushed with `GITHUB_TOKEN` does not trigger a separate tag-push workflow.
+
+You can also push a tag manually to run the **Package addon** workflow:
 
 ```sh
 git tag v1.4.0
 git push origin v1.4.0
 ```
 
-When a pull request is merged, the **Tag merged version** workflow reads `## Version` from `ForeverGearSwitcher/ForeverGearSwitcher.toc` and creates the lightweight tag `v<version>` at the merge commit. If that tag already exists, it is left unchanged. Tags created by this workflow's `GITHUB_TOKEN` do not trigger the packaging workflow; push a tag using your own credentials to run it.
-
-Tags pushed with your own credentials create a workflow artifact named `ForeverGearSwitcher-<tag>` containing `ForeverGearSwitcher-<tag>.zip`. For example, `v1.4.0` produces `ForeverGearSwitcher-v1.4.0.zip`. Download the installable ZIP from the workflow run's artifacts. It contains only the `ForeverGearSwitcher/` addon folder. No publishing credentials are required. Tags containing `/` cannot be used as ZIP filenames.
+The packaging workflow creates an artifact named `ForeverGearSwitcher-<tag>` containing `ForeverGearSwitcher-<tag>.zip`. Download the installable ZIP from the workflow run's artifacts. It contains only the `ForeverGearSwitcher/` addon folder. No publishing credentials are required. Tags containing `/` cannot be used as ZIP filenames.
 
 To build an installable ZIP locally using the checked-in TOC version, run this from the repository root:
 

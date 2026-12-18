@@ -12,6 +12,8 @@ jobs:
   tag-version:
     if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.create-tag.outputs.tag }}
     steps:
       - name: Check out merged source
         uses: actions/checkout@v4
@@ -19,6 +21,7 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
 
       - name: Create version tag if missing
+        id: create-tag
         shell: bash
         env:
           MERGE_COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
@@ -30,6 +33,7 @@ jobs:
           fi
 
           TAG="${VERSION}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           git fetch --tags origin
           if git show-ref --verify --quiet "refs/tags/$TAG"; then
             echo "Tag $TAG already exists; leaving it unchanged."
@@ -47,3 +51,11 @@ jobs:
             fi
             exit 1
           fi
+
+  package:
+    needs: tag-version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package.yml
+    with:
+      tag: ${{ needs.tag-version.outputs.tag }}

@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - '**'
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to package when called by another workflow.
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -15,12 +21,13 @@ jobs:
       - name: Check out tagged source
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
 
       - name: Create addon ZIP
         shell: bash
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           if [[ "$TAG" == */* ]]; then
             echo "::error::Tag names containing '/' cannot be used in the ZIP filename."
