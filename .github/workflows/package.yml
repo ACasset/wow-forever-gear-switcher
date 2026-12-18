@@ -26,19 +26,19 @@ jobs:
           ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
 
-      - name: Create addon ZIP
+      - name: Stage addon folder
         shell: bash
         run: |
           if [[ "$TAG" == */* ]]; then
-            echo "::error::Tag names containing '/' cannot be used in the ZIP filename."
+            echo "::error::Tag names containing '/' cannot be used in the artifact name."
             exit 1
           fi
-          zip -r -X "ForeverGearSwitcher-${TAG}.zip" ForeverGearSwitcher
+          mkdir -p package
+          cp -R ForeverGearSwitcher package/
 
-      - name: Upload addon ZIP
+      - name: Upload addon folder
         uses: actions/upload-artifact@v4
         with:
           name: ForeverGearSwitcher-${{ env.TAG }}
-          path: ForeverGearSwitcher-${{ env.TAG }}.zip
+          path: package/
           if-no-files-found: error
-          compression-level: 0
