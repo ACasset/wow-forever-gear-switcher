@@ -40,7 +40,7 @@
 - Replace unsupported settings glyphs with native menu controls and textures.
 - Drag and drop rules and equipment sets to reorder them.
 - Replace the three zone text fields with a zone picker and per-zone biome editor. Existing zone selections and custom biome additions migrate automatically.
-- Include all 97 classified locations and the biome item IDs from the [WoW Forever guide](https://wowforever.be/fr/guides/biomes/). Support all ten biomes, overlapping memberships, and recognized subzones.
+- Include all 97 classified locations and the biome item IDs from the [WoW Forever guide](https://wowforever.be/guides/biomes/). Support all ten biomes, overlapping memberships, and recognized subzones.
 - Fix **Primary spec** and **Secondary spec** rules never matching in WoW Forever. The client exposes the active spec only through `C_SpecializationInfo.GetActiveSpecGroup()`.
 
 ## 1.1.0
