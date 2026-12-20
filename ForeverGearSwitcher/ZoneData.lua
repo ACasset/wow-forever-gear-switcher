@@ -35,6 +35,34 @@ local argentDawnItems = {
 }
 
 ForeverGearSwitcherZoneData = {
+    -- Indexed by the creature type ID on clients that return it alongside the localized name.
+    targetTypes = {
+        "Beast", "Dragonkin", "Demon", "Elemental", "Giant", "Undead", "Humanoid",
+        "Critter", "Mechanical", "Not specified", "Totem", "Non-combat Pet", "Gas Cloud",
+        "Wild Pet", "Aberration",
+    },
+    targetItems = {
+        Beast = { [219326] = "Seed of Renewal" },
+        Dragonkin = { [219326] = "Seed of Renewal" },
+        Demon = {
+            [18473] = "Royal Seal of Eldre'Thalas",
+            [23206] = "Mark of the Champion",
+            [23207] = "Mark of the Champion",
+        },
+        Humanoid = {
+            [18465] = "Royal Seal of Eldre'Thalas",
+            [219326] = "Seed of Renewal",
+            [274385] = "Abomination Chain",
+            [284231] = "Sayaad Charm",
+        },
+        Undead = {
+            [13209] = argentDawnItems[13209],
+            [14537] = "Corpselight Greaves",
+            [19812] = argentDawnItems[19812],
+            [23206] = "Mark of the Champion",
+            [23207] = "Mark of the Champion",
+        },
+    },
     battlegroundZones = {
         ["Alterac Valley"] = true,
         ["Arathi Basin"] = true,
