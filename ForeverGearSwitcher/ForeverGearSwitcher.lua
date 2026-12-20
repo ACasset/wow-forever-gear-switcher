@@ -10,22 +10,28 @@ local suggestionPopup
 local pendingSuggestion
 local dismissed
 local equippedBy
+local evaluate
 local getSetNames
 local createWindow
 local refreshWindow
 local refreshSetOrder
 local refreshBiomes
+local refreshTargets
 local minimapButton
 local floatingButton
 local menuAnchor
 local setMenu
-local zoneItemCache
+local showSetMenu
+local itemCache = {}
 local quickSetButtons = {}
 local directionLabels = { UP = "Up", DOWN = "Down", LEFT = "Left", RIGHT = "Right" }
 local displayLabels = { ICONS = "Icons only", NAMES = "Names only", BOTH = "Icons and names" }
+local suggestionLabels = { POPUP = "Popup", GLOW = "Floating button glow", SWITCH = "Switch icon" }
+local modeLabels = { [true] = "Override: suggest", [false] = "Override: auto-equip", ignore = "Override: ignore" }
 local gearTexture = "Interface/PaperDollInfoFrame/UI-GearManager-Button"
-local schemaVersion = 3
+local schemaVersion = 4
 local minimapOffset = 8
+local switchGap = 3
 local minButtonSize, maxButtonSize = 24, 96
 local panelColor = { 0.075, 0.095, 0.13 }
 local accentColor = { 0.25, 0.55, 0.7 }
@@ -33,7 +39,9 @@ local accentColor = { 0.25, 0.55, 0.7 }
 local rules = {
     { key = "swimming", label = "Swimming", shared = true },
     { key = "mounted", label = "Mounted", shared = true },
-    { key = "zone", label = "Specific biomes" },
+    { key = "zone", label = "Zones", enabledKey = "zoneEnabled", choice = "Zone sets" },
+    { key = "biome", label = "Biomes", enabledKey = "biomeEnabled", choice = "Biome sets" },
+    { key = "target", label = "Target", enabledKey = "targetEnabled", choice = "Target sets" },
 }
 local fallbackRule = { key = "fallback", label = "Default gear" }
 local ruleByKey = { [fallbackRule.key] = fallbackRule }
@@ -124,10 +132,15 @@ end
 
 local function ruleLabel(key, spec)
     local label = ruleByKey[key].label
-    if key ~= "zone" and not ruleByKey[key].shared and spec and hasSecondarySpec() then
+    if key == fallbackRule.key and spec and hasSecondarySpec() then
         label = label .. " (" .. specLabels[spec] .. ")"
     end
     return label
+end
+
+local function ruleEnabled(key, spec)
+    local field = ruleByKey[key].enabledKey
+    return db.suggestChangesByRule[key] ~= "ignore" and (not field or db[field][spec])
 end
 
 local function getBiomes(zone)
@@ -171,7 +184,7 @@ end
 local function setZoneInBiome(zone, key, enabled)
     editableBiomes(zone)[key] = enabled and true or nil
     cleanBiomeOverride(zone)
-    zoneItemCache = nil
+    itemCache.biome = nil
 end
 
 local function biomeHasOverrides(key)
@@ -190,7 +203,7 @@ local function restoreBiome(key)
         override[key] = default and default[key] or nil
         cleanBiomeOverride(zone)
     end
-    zoneItemCache = nil
+    itemCache.biome = nil
 end
 
 local function migrateZones()
@@ -293,6 +306,38 @@ local function migrateSharedRulesAndLocations()
     db.selectedZones, db.zoneName = nil, nil
 end
 
+local function migrateSplitRulesAndMenus(upgrading)
+    if type(db.ruleOrder) == "table" then
+        for index, key in ipairs(db.ruleOrder) do
+            if key == "zone" then
+                table.insert(db.ruleOrder, index + 1, "biome")
+                break
+            end
+        end
+    end
+    if type(db.zoneEnabled) == "table" then
+        db.biomeEnabled = { db.zoneEnabled[1], db.zoneEnabled[2] }
+    end
+    if type(db.suggestChangesByRule) == "table" then
+        db.suggestChangesByRule.biome = db.suggestChangesByRule.zone
+    end
+    -- Don't start swapping gear on target changes for existing characters without their opt-in.
+    if upgrading then db.targetEnabled = { false, false } end
+    for _, key in ipairs({ "minimapMenu", "floatingMenu" }) do
+        db[key] = { direction = db.buttonDirection, display = db.buttonDisplay, keepOpen = db.keepSetListOpen }
+    end
+    db.buttonDirection, db.buttonDisplay, db.keepSetListOpen = nil, nil, nil
+end
+
+local function sanitizeMenu(settings)
+    settings = type(settings) == "table" and settings or {}
+    return {
+        direction = directionLabels[settings.direction] and settings.direction or "DOWN",
+        display = displayLabels[settings.display] and settings.display or "ICONS",
+        keepOpen = settings.keepOpen == true,
+    }
+end
+
 local function sanitizeRules()
     local ruleSets = type(db.ruleSets) == "table" and db.ruleSets or {}
     db.ruleSets = {}
@@ -300,17 +345,27 @@ local function sanitizeRules()
         local cells = type(ruleSets[key]) == "table" and ruleSets[key] or {}
         db.ruleSets[key] = { validSetName(cells[1]), not ruleByKey[key].shared and validSetName(cells[2]) or nil }
     end
-    local zoneEnabled = type(db.zoneEnabled) == "table" and db.zoneEnabled or {}
-    db.zoneEnabled = { zoneEnabled[1] ~= false, zoneEnabled[2] ~= false }
+    for _, rule in ipairs(rules) do
+        local field = rule.enabledKey
+        if field then
+            local enabled = type(db[field]) == "table" and db[field] or {}
+            db[field] = { enabled[1] ~= false, enabled[2] ~= false }
+        end
+    end
     local biomeSets = type(db.biomeSets) == "table" and db.biomeSets or {}
     db.biomeSets = {}
     for _, biome in ipairs(biomeEntries) do
         db.biomeSets[biome.key] = validSetName(biomeSets[biome.key])
     end
+    local targetSets = type(db.targetSets) == "table" and db.targetSets or {}
+    db.targetSets = {}
+    for creature, name in pairs(targetSets) do
+        if validSetName(creature) then db.targetSets[creature] = validSetName(name) end
+    end
     local modes = type(db.suggestChangesByRule) == "table" and db.suggestChangesByRule or {}
     db.suggestChangesByRule = {}
     for key in pairs(ruleByKey) do
-        if type(modes[key]) == "boolean" then
+        if modeLabels[modes[key]] then
             db.suggestChangesByRule[key] = modes[key]
         end
     end
@@ -356,19 +411,23 @@ local function rememberLocations(zone, subzone)
     end
 end
 
-local function findZoneItemTarget(zone, area)
-    local biomes = getBiomes(area)
-    local matchedZoneItems = zoneData.zoneItems[zone]
-    local matchedBattlegroundItems = zoneData.battlegroundZones[zone] and zoneData.battlegroundItems
+local function currentCreature()
+    if type(UnitCreatureType) ~= "function" then return end
+    local name, id = UnitCreatureType("target")
+    return zoneData.targetTypes[id] or validSetName(name)
+end
+
+local function findItemMatch(key, context)
+    local biomes = key == "biome" and getBiomes(context)
+    local items = (key == "zone" and zoneData.zoneItems[context])
+        or (key == "target" and zoneData.targetItems[context])
+    local battleground = key == "zone" and zoneData.battlegroundZones[context] and zoneData.battlegroundItems
     if biomes and not next(biomes) then
         biomes = nil
     end
-    if not biomes and not matchedZoneItems and not matchedBattlegroundItems then
-        return nil
-    end
+    if not biomes and not items and not battleground then return end
 
-    local names = getSetNames()
-    for _, name in ipairs(names) do
+    for _, name in ipairs(getSetNames()) do
         local id = C_EquipmentSet.GetEquipmentSetID(name)
         if id then
             local itemIDs = {}
@@ -382,56 +441,72 @@ local function findZoneItemTarget(zone, area)
                         for _, itemID in ipairs(itemIDs) do
                             local matchedBiomes = zoneData.biomeItems[itemID]
                             if matchedBiomes and matchedBiomes[biome.key] then
-                                return name, "biome", matchedBiomes[biome.key], biome.label
+                                return { name = name, context = context, item = matchedBiomes[biome.key],
+                                    biome = biome.label }
                             end
                         end
                     end
                 end
-            end
-            for _, itemID in ipairs(itemIDs) do
-                local itemName = (matchedZoneItems and matchedZoneItems[itemID])
-                    or (matchedBattlegroundItems and matchedBattlegroundItems[itemID])
-                if itemName then
-                    return name, "zone", itemName
+            else
+                for _, itemID in ipairs(itemIDs) do
+                    local itemName = (items and items[itemID]) or (battleground and battleground[itemID])
+                    if itemName then
+                        return { name = name, context = context, item = itemName }
+                    end
                 end
             end
         end
     end
 end
 
-local function getZoneItemTarget(zone, area)
-    if not zoneItemCache or zoneItemCache.zone ~= zone or zoneItemCache.area ~= area then
-        local name, kind, item, biome = findZoneItemTarget(zone, area)
-        zoneItemCache = { zone = zone, area = area, name = name, kind = kind, item = item, biome = biome }
+local function itemMatch(key, context)
+    if not itemCache[key] or itemCache[key].context ~= context then
+        itemCache[key] = { context = context, match = findItemMatch(key, context) }
     end
-    return zoneItemCache.name, zoneItemCache.kind, zoneItemCache.item, zoneItemCache.biome
+    return itemCache[key].match
 end
 
 -- Location groups use the whole zone as well as the subzone; terrain biomes use the current area.
-local function getZoneMatch(zone, area)
+local function getZoneMatch(zone)
     for _, group in ipairs(locationGroups) do
         local name = db.biomeSets[group.key]
         local location = name and groupLocation(zone, group.key)
         if location then
-            return { name = name, type = "configured", context = location, biome = group.label,
-                contextKey = "zone:" .. location }
+            return { name = name, context = location, biome = group.label }
         end
     end
+    return itemMatch("zone", zone)
+end
+
+local function getBiomeMatch(area)
     local biomes = getBiomes(area)
     if biomes then
         for _, biome in ipairs(zoneData.biomes) do
             local name = biomes[biome.key] and db.biomeSets[biome.key]
             if name then
-                return { name = name, type = "biomeSet", context = area, biome = biome.label,
-                    contextKey = "zone:" .. area }
+                return { name = name, context = area, biome = biome.label }
             end
         end
     end
-    local itemSet, itemType, itemName, biome = getZoneItemTarget(zone, area)
-    if itemSet then
-        local context = itemType == "biome" and area or zone
-        return { name = itemSet, type = itemType, context = context, item = itemName, biome = biome,
-            contextKey = "zone:" .. context }
+    return itemMatch("biome", area)
+end
+
+local function matchRule(key, spec)
+    if key == "zone" then
+        return getZoneMatch(GetRealZoneText())
+    elseif key == "biome" then
+        return getBiomeMatch(currentArea(GetRealZoneText()))
+    elseif key == "target" then
+        local creature = currentCreature()
+        if not creature then return end
+        local name = db.targetSets[creature]
+        if name then return { name = name, context = creature } end
+        return itemMatch("target", creature)
+    end
+    local name = ruleSet(key, spec)
+    if name and (key == fallbackRule.key or (key == "swimming" and IsSwimming())
+        or (key == "mounted" and IsMounted())) then
+        return { name = name }
     end
 end
 
@@ -440,24 +515,22 @@ local function getTarget()
         return nil, "Automatic switching is off."
     end
     local spec = activeSpec()
-    for _, key in ipairs(db.ruleOrder) do
-        local name = ruleSet(key, spec)
-        if key == "swimming" and name and IsSwimming() then
-            return { name = name, rule = key, type = "swimming", contextKey = key }
-        elseif key == "mounted" and name and IsMounted() then
-            return { name = name, rule = key, type = "mounted", contextKey = key }
-        elseif key == "zone" and db.zoneEnabled[spec] then
-            local zone = GetRealZoneText()
-            local match = getZoneMatch(zone, currentArea(zone))
-            if match then
-                match.rule, match.spec = key, spec
+    local skipped
+    local suppressed = dismissed and dismissed.zone == GetRealZoneText() and dismissed.byRule
+    for index = 1, #db.ruleOrder + 1 do
+        local key = db.ruleOrder[index] or fallbackRule.key
+        local match = ruleEnabled(key, spec) and matchRule(key, spec)
+        if match then
+            if not (suppressed and suppressed[key] and suppressed[key][match.name]) then
+                match.rule = key
+                match.spec = not ruleByKey[key].shared and spec or nil
                 return match
             end
+            skipped = skipped or match.name
         end
     end
-    local name = ruleSet(fallbackRule.key, spec)
-    if name then
-        return { name = name, rule = fallbackRule.key, spec = spec, type = "spec", contextKey = fallbackRule.key }
+    if skipped then
+        return nil, skipped .. " dismissed while in " .. dismissed.zone .. "."
     end
     return nil, "No matching set. Your current gear is unchanged."
 end
@@ -467,35 +540,32 @@ local function matchLocation(match)
 end
 
 local function describeRule(match)
-    if match.rule ~= "zone" then
+    if not match.context then
         return ruleLabel(match.rule, match.spec)
     end
     local detail = matchLocation(match)
     if match.item then
         detail = match.item .. " for " .. detail
     end
-    return ruleByKey.zone.label .. ": " .. detail
+    return ruleByKey[match.rule].label .. ": " .. detail
 end
 
 local function suggestionPrompt(match)
     local name = match.name
     if match.item then
         return name .. " contains " .. match.item .. ", recommended for " .. matchLocation(match) .. "."
-    elseif match.type == "mounted" then
+    elseif match.rule == "mounted" then
         return "Equip " .. name .. " while mounted?"
-    elseif match.type == "swimming" then
+    elseif match.rule == "swimming" then
         return "Equip " .. name .. " while swimming?"
-    elseif match.rule == "zone" then
+    elseif match.rule == "target" then
+        return "Your target is " .. match.context .. ". Equip " .. name .. "?"
+    elseif match.context then
         return "Equip " .. name .. " in " .. matchLocation(match) .. "?"
     elseif hasSecondarySpec() then
         return "Equip " .. name .. " as default gear for your " .. specLabels[match.spec]:lower() .. "?"
     end
     return "Equip " .. name .. " as your default gear?"
-end
-
-local function isDismissed(match)
-    local sets = dismissed and dismissed.zone == GetRealZoneText() and dismissed.byRule[match.rule]
-    return sets and sets[match.name] == true
 end
 
 local function equippedSetName(preferred)
@@ -521,21 +591,23 @@ local function equippedRule(name, match)
         return equippedBy.label
     end
     local spec = activeSpec()
-    for _, key in ipairs(db.ruleOrder) do
-        if key == "zone" then
-            if db.zoneEnabled[spec] then
-                for _, biome in ipairs(biomeEntries) do
+    for index = 1, #db.ruleOrder + 1 do
+        local key = db.ruleOrder[index] or fallbackRule.key
+        if ruleEnabled(key, spec) then
+            if key == "zone" or key == "biome" then
+                for _, biome in ipairs(key == "zone" and locationGroups or zoneData.biomes) do
                     if db.biomeSets[biome.key] == name then
-                        return ruleByKey.zone.label .. ": " .. biome.label
+                        return ruleByKey[key].label .. ": " .. biome.label
                     end
                 end
+            elseif key == "target" then
+                for creature, set in pairs(db.targetSets) do
+                    if set == name then return "Target: " .. creature end
+                end
+            elseif ruleSet(key, spec) == name then
+                return ruleLabel(key, spec)
             end
-        elseif ruleSet(key, spec) == name then
-            return ruleLabel(key, spec)
         end
-    end
-    if ruleSet(fallbackRule.key, spec) == name then
-        return ruleLabel(fallbackRule.key, spec)
     end
     return "not assigned to a rule"
 end
@@ -552,28 +624,58 @@ local function statusLines(match, reason)
         suggestedLine = "Suggested: " .. highlight(target) .. " (already equipped)"
     else
         suggestedLine = "Suggested: " .. highlight(target) .. " - " .. describeRule(match)
-        if isDismissed(match) then
-            suggestedLine = suggestedLine .. " (dismissed while in " .. dismissed.zone .. ")"
-        elseif InCombatLockdown() then
+        if InCombatLockdown() then
             suggestedLine = suggestedLine .. " (after combat)"
         end
     end
     return equippedLine, suggestedLine
 end
 
-local function refreshHeader(match, reason)
-    if window then
-        local equippedLine, suggestedLine = statusLines(match, reason)
-        window.equipped:SetText(equippedLine)
-        window.suggested:SetText(suggestedLine)
+local function layoutFlyout(frame, anchor, count, width, height, gap)
+    local direction = anchor.menuSettings.direction
+    local vertical = direction == "UP" or direction == "DOWN"
+    local positive = direction == "UP" or direction == "RIGHT"
+    local x, y = anchor:GetCenter()
+    local scale = anchor:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local before = (vertical and y or x) * scale
+    local after = (vertical and UIParent:GetHeight() or UIParent:GetWidth()) - before
+    local step = vertical and height or width
+    -- Grow away from the screen edge, wrapping long lists instead of clamping individual buttons.
+    local radius = anchor:GetWidth() * scale / 2 + gap
+    if (positive and after or before) < count * step + radius then
+        positive = after > before
+    end
+    local span = math.max(1, math.min(count, math.floor(((positive and after or before) - radius) / step)))
+    local lines = math.ceil(count / span)
+    frame:SetSize((vertical and lines or span) * width, (vertical and span or lines) * height)
+    frame:ClearAllPoints()
+    if vertical then
+        frame:SetPoint(positive and "BOTTOM" or "TOP", anchor, positive and "TOP" or "BOTTOM", 0, positive and gap or -gap)
+    else
+        frame:SetPoint(positive and "LEFT" or "RIGHT", anchor, positive and "RIGHT" or "LEFT", positive and gap or -gap, 0)
+    end
+    return vertical, positive, span
+end
+
+local function positionSwitch()
+    layoutFlyout(floatingButton.switch, floatingButton, 1, 28, 28, switchGap)
+end
+
+local function setSuggestionVisual(method)
+    if suggestionPopup and method ~= "POPUP" then suggestionPopup:Hide() end
+    floatingButton.glow:SetShown(method == "GLOW")
+    local switch = floatingButton.switch
+    local visible = method == "SWITCH"
+    if visible then positionSwitch() end
+    if switch:IsShown() ~= visible then
+        switch:SetShown(visible)
+        if menuAnchor == floatingButton and setMenu:IsShown() then showSetMenu() end
     end
 end
 
 local function clearSuggestion()
-    if suggestionPopup and suggestionPopup:IsShown() then
-        suggestionPopup:Hide()
-    end
     pendingSuggestion = nil
+    setSuggestionVisual(nil)
 end
 
 local function equipSet(name, label)
@@ -601,7 +703,7 @@ local function acceptSuggestion(autoEquip)
     if not suggestion then return end
     local match = getTarget()
     if not match or match.name ~= suggestion.name or match.rule ~= suggestion.rule
-        or match.contextKey ~= suggestion.contextKey then
+        or match.context ~= suggestion.context then
         lastTarget = nil
         setStatus("Suggestion expired because the current gear rule changed.")
         return
@@ -616,23 +718,25 @@ end
 local function dismissSuggestion()
     local suggestion = pendingSuggestion
     clearSuggestion()
-    if suggestion and suggestion.zone == GetRealZoneText() then
+    if not suggestion then return end
+    if suggestion.zone == GetRealZoneText() then
         if not dismissed or dismissed.zone ~= suggestion.zone then
             dismissed = { zone = suggestion.zone, byRule = {} }
         end
         local rule = suggestion.rule
         dismissed.byRule[rule] = dismissed.byRule[rule] or {}
         dismissed.byRule[rule][suggestion.name] = true
-        setStatus("Dismissed while in " .. suggestion.zone .. ": " .. suggestion.name)
     end
+    evaluate(true)
 end
 
 local function showSuggestion(match)
     local zone = GetRealZoneText()
-    pendingSuggestion = { name = match.name, contextKey = match.contextKey, rule = match.rule, zone = zone }
-    if window and window:IsShown() then
-        return
-    end
+    pendingSuggestion = { name = match.name, context = match.context, rule = match.rule, zone = zone }
+    local method = floatingButton:IsShown() and db.suggestionMethod or "POPUP"
+    if window and window:IsShown() then method = nil end
+    setSuggestionVisual(method)
+    if method ~= "POPUP" then return end
     if not suggestionPopup then
         local popup = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
         popup:SetSize(360, 150)
@@ -692,13 +796,14 @@ local function applyTarget(match, reason, force)
     local targetKey = table.concat({
         tostring(target or ""),
         inCombat and "combat" or tostring(id or ""),
-        tostring(match and match.type or reason or ""),
+        tostring(match and match.rule or reason or ""),
         tostring(match and match.item or ""),
         tostring(match and match.biome or ""),
-        tostring(match and match.contextKey or ""),
+        tostring(match and match.context or ""),
         tostring(match and match.spec or ""),
     }, "\31")
-    if not force and targetKey == lastTarget then
+    if not force and targetKey == lastTarget
+        and (not pendingSuggestion or pendingSuggestion.zone == GetRealZoneText()) then
         return
     end
     -- A swap can trigger more notifications before the client reports the set as equipped.
@@ -733,16 +838,13 @@ local function applyTarget(match, reason, force)
     if not suggestChanges or db.autoEquipSets[target] == true then
         clearSuggestion()
         equipSet(target, describeRule(match))
-    elseif isDismissed(match) then
-        clearSuggestion()
-        setStatus("Dismissed while in " .. dismissed.zone .. ": " .. target)
     else
         showSuggestion(match)
         setStatus("")
     end
 end
 
-local function evaluate(force)
+evaluate = function(force)
     if not db then
         return
     end
@@ -752,9 +854,6 @@ local function evaluate(force)
     rememberLocations(GetRealZoneText(), GetSubZoneText())
     local match, reason = getTarget()
     applyTarget(match, reason, force)
-    if window and window:IsShown() then
-        refreshHeader(match, reason)
-    end
 end
 
 getSetNames = function()
@@ -824,7 +923,9 @@ end
 
 local function selectTab(active)
     closeSetMenu()
-    for _, page in ipairs(window.pages) do
+    local group = active.tabGroup
+    group.activePage = active
+    for _, page in ipairs(group.pages) do
         styleTab(page.tab, page == active)
         page:SetShown(page == active)
     end
@@ -835,15 +936,15 @@ local function showSettings()
         window = createWindow()
     end
     -- Keep the pending suggestion so closing settings can recheck it against the current rules.
-    if suggestionPopup then suggestionPopup:Hide() end
-    window.biomesTab.selectedBiome = nil
+    setSuggestionVisual(nil)
+    window.assignmentsTab.biomes.selectedBiome = nil
+    window.assignmentsTab.zones.selectedBiome = nil
     selectTab(window.rulesTab)
-    refreshHeader(getTarget())
     refreshWindow()
     window:Show()
 end
 
-local function showSetMenu(anchor)
+showSetMenu = function(anchor)
     if anchor then menuAnchor = anchor end
     local gearButton = menuAnchor
     if not setMenu then
@@ -862,31 +963,13 @@ local function showSetMenu(anchor)
         setStatus("No equipment sets. Create one in the Equipment Manager.")
         return
     end
-    local icons, labels = db.buttonDisplay ~= "NAMES", db.buttonDisplay ~= "ICONS"
+    local settings = gearButton.menuSettings
+    local icons, labels = settings.display ~= "NAMES", settings.display ~= "ICONS"
     local width = labels and (icons and 156 or 132) or 26
     local height = icons and 26 or 22
-    local direction = db.buttonDirection
-    local vertical = direction == "UP" or direction == "DOWN"
-    local positive = direction == "UP" or direction == "RIGHT"
-    local x, y = gearButton:GetCenter()
-    local scale = gearButton:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    local before = (vertical and y or x) * scale
-    local after = (vertical and UIParent:GetHeight() or UIParent:GetWidth()) - before
-    local step = vertical and height or width
-    -- Grow away from the screen edge, wrapping long lists instead of clamping individual buttons.
-    local radius = gearButton:GetWidth() * scale / 2
-    if (positive and after or before) < count * step + radius then
-        positive = after > before
-    end
-    local span = math.max(1, math.min(count, math.floor(((positive and after or before) - radius) / step)))
-    local lines = math.ceil(count / span)
-    setMenu:SetSize((vertical and lines or span) * width, (vertical and span or lines) * height)
-    setMenu:ClearAllPoints()
-    if vertical then
-        setMenu:SetPoint(positive and "BOTTOM" or "TOP", gearButton, positive and "TOP" or "BOTTOM")
-    else
-        setMenu:SetPoint(positive and "LEFT" or "RIGHT", gearButton, positive and "RIGHT" or "LEFT")
-    end
+    local switch = gearButton.switch
+    local gap = switch and switch:IsShown() and switch:GetWidth() + 2 * switchGap or 0
+    local vertical, positive, span = layoutFlyout(setMenu, gearButton, count, width, height, gap)
     local function showButton(index, label, iconFileID, onClick)
         local menuButton = quickSetButtons[index]
         if not menuButton then
@@ -933,8 +1016,11 @@ local function showSetMenu(anchor)
     for index, name in ipairs(names) do
         local setName = name
         showButton(index, setName, setIcon(name), function()
-            if not db.keepSetListOpen then closeSetMenu() end
-            equipSet(setName, "chosen from the quick list")
+            if not settings.keepOpen then closeSetMenu() end
+            if equipSet(setName, "chosen from the quick list")
+                and pendingSuggestion and pendingSuggestion.name == setName then
+                clearSuggestion()
+            end
         end)
     end
     for i = count + 1, #quickSetButtons do
@@ -974,19 +1060,87 @@ local function dragAroundMap()
     positionOnMap()
 end
 
+local function suggestionClick(_, mouseButton)
+    GameTooltip:Hide()
+    if mouseButton == "RightButton" then
+        dismissSuggestion()
+    else
+        acceptSuggestion(IsShiftKeyDown())
+    end
+end
+
+local function suggestionHints()
+    GameTooltip:AddLine("Left-click: equip once. Right-click: dismiss.", 1, 1, 1)
+    GameTooltip:AddLine("Shift-left-click: auto-equip for this rule.", 1, 1, 1)
+end
+
+local function createFloatingIndicators(button)
+    local glow = CreateFrame("Frame", nil, button, "BackdropTemplate")
+    button.glow = glow
+    glow:SetPoint("TOPLEFT", -3, 3)
+    glow:SetPoint("BOTTOMRIGHT", 3, -3)
+    glow:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 3 })
+    glow:SetBackdropColor(1, 0.7, 0.1, 0.25)
+    glow:SetBackdropBorderColor(1, 0.85, 0.1, 1)
+    local light = glow:CreateTexture(nil, "OVERLAY")
+    light:SetPoint("TOPLEFT", -8, 8)
+    light:SetPoint("BOTTOMRIGHT", 8, -8)
+    light:SetTexture("Interface/Buttons/ButtonHilight-Square")
+    light:SetBlendMode("ADD")
+    light:SetVertexColor(1, 0.8, 0.15)
+    glow:SetScript("OnUpdate", function(self)
+        self:SetAlpha(0.8 + 0.2 * math.sin(GetTime() * 6))
+    end)
+    glow:Hide()
+
+    local switch = CreateFrame("Button", nil, button, "BackdropTemplate")
+    button.switch = switch
+    switch:SetClampedToScreen(true)
+    switch:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
+    switch:SetBackdropColor(0.055, 0.07, 0.1, 0.98)
+    switch:SetBackdropBorderColor(1, 0.8, 0.1, 1)
+    switch:SetHighlightTexture("Interface/Buttons/ButtonHilight-Square", "ADD")
+    -- Draw two opposing arrows without relying on a font glyph or a client-specific atlas.
+    for _, sign in ipairs({ 1, -1 }) do
+        local bar = switch:CreateTexture(nil, "ARTWORK")
+        bar:SetSize(14, 2)
+        bar:SetPoint("CENTER", -sign, 4 * sign)
+        bar:SetColorTexture(1, 0.84, 0.15, 1)
+        for i = 0, 3 do
+            local tip = switch:CreateTexture(nil, "ARTWORK")
+            tip:SetSize(1, 8 - i * 2)
+            tip:SetPoint("CENTER", (5 + i) * sign, 4 * sign)
+            tip:SetColorTexture(1, 0.84, 0.15, 1)
+        end
+    end
+    switch:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    switch:SetScript("OnClick", suggestionClick)
+    switch:SetScript("OnEnter", function(self)
+        local _, suggested = statusLines(getTarget())
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Suggested gear change")
+        GameTooltip:AddLine(suggested, 0.55, 0.82, 1, true)
+        suggestionHints()
+        GameTooltip:Show()
+    end)
+    switch:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    switch:Hide()
+end
+
 local function createGearButton(onMap)
     local getMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata
     local version = getMetadata and getMetadata(addonName, "Version")
     local parent = onMap and Minimap or UIParent
     local button = CreateFrame("Button", onMap and "ForeverGearSwitcherButton" or "ForeverGearSwitcherFloatingButton", parent)
+    button.menuSettings = onMap and db.minimapMenu or db.floatingMenu
     button:SetFrameStrata("MEDIUM")
     button:SetFrameLevel(parent:GetFrameLevel() + 5)
-    button:SetNormalTexture(gearTexture)
-    button:SetPushedTexture("Interface/PaperDollInfoFrame/UI-GearManager-Button-Pushed")
     button:SetHighlightTexture(onMap and "Interface/Minimap/UI-Minimap-ZoomButton-Highlight"
         or "Interface/Buttons/ButtonHilight-Square", "ADD")
     button:GetHighlightTexture():SetAllPoints(button)
     if onMap then
+        button:SetNormalTexture(gearTexture)
+        button:SetPushedTexture("Interface/PaperDollInfoFrame/UI-GearManager-Button-Pushed")
         button:SetSize(31, 31)
         button.border = button:CreateTexture(nil, "OVERLAY")
         button.border:SetTexture("Interface/Minimap/MiniMap-TrackingBorder")
@@ -1000,6 +1154,19 @@ local function createGearButton(onMap)
         button:GetNormalTexture():AddMaskTexture(mask)
         button:GetPushedTexture():AddMaskTexture(mask)
     else
+        local icon = "Interface/AddOns/ForeverGearSwitcher/Icon"
+        button:SetNormalTexture(icon)
+        button:SetPushedTexture(icon)
+        button:GetPushedTexture():SetVertexColor(0.65, 0.65, 0.65)
+        local outline = button:CreateTexture(nil, "BACKGROUND")
+        outline:SetAllPoints()
+        outline:SetColorTexture(accentColor[1], accentColor[2], accentColor[3], 1)
+        for _, texture in ipairs({ button:GetNormalTexture(), button:GetPushedTexture() }) do
+            texture:ClearAllPoints()
+            texture:SetPoint("TOPLEFT", 1, -1)
+            texture:SetPoint("BOTTOMRIGHT", -1, 1)
+        end
+        createFloatingIndicators(button)
         button:SetMovable(true)
         local grip = CreateFrame("Button", nil, button)
         button.resize = grip
@@ -1022,7 +1189,10 @@ local function createGearButton(onMap)
                 button:SetSize(db.buttonSize, db.buttonSize)
             end)
         end)
-        local function stopResize(self) self:SetScript("OnUpdate", nil) end
+        local function stopResize(self)
+            self:SetScript("OnUpdate", nil)
+            if button.switch:IsShown() then positionSwitch() end
+        end
         grip:SetScript("OnDragStop", stopResize)
         grip:SetScript("OnHide", stopResize)
     end
@@ -1051,6 +1221,7 @@ local function createGearButton(onMap)
         if x and y and parentX and parentY then
             db.buttonX, db.buttonY = x - parentX, y - parentY
             positionFloatingButton()
+            if self.switch:IsShown() then positionSwitch() end
         end
     end
     button:SetScript("OnDragStop", stopDrag)
@@ -1064,8 +1235,13 @@ local function createGearButton(onMap)
         GameTooltip:SetText("Forever Gear Switcher" .. (version and " " .. version or ""))
         GameTooltip:AddLine(equippedLine, 0.55, 0.82, 1, true)
         GameTooltip:AddLine(suggestedLine, 0.55, 0.82, 1, true)
-        GameTooltip:AddLine("Left-click: equipment sets", 1, 1, 1)
-        GameTooltip:AddLine("Right-click: open settings", 1, 1, 1)
+        if not onMap and self.glow:IsShown() then
+            suggestionHints()
+            GameTooltip:AddLine("Ctrl-left-click: equipment sets. Ctrl-right-click: settings.", 1, 1, 1)
+        else
+            GameTooltip:AddLine("Left-click: equipment sets", 1, 1, 1)
+            GameTooltip:AddLine("Right-click: open settings", 1, 1, 1)
+        end
         if not onMap then
             GameTooltip:AddLine("Middle-click to lock or unlock. When unlocked, drag the corner to resize.", 1, 1, 1, true)
             GameTooltip:AddLine(db.buttonLocked and "Locked" or "Unlocked", 1, 1, 1)
@@ -1084,6 +1260,8 @@ local function createGearButton(onMap)
                 refreshWindow()
                 GameTooltip:Hide()
             end
+        elseif not onMap and self.glow:IsShown() and not IsControlKeyDown() then
+            suggestionClick(self, mouseButton)
         elseif mouseButton == "RightButton" then
             showSettings()
         elseif setMenu and setMenu:IsShown() and menuAnchor == self then
@@ -1096,25 +1274,26 @@ local function createGearButton(onMap)
 end
 
 local function getCellValue(key, spec)
-    if key == "zone" then
-        return db.zoneEnabled[spec]
-    end
+    local field = ruleByKey[key].enabledKey
+    if field then return db[field][spec] end
     return ruleSet(key, spec)
 end
 
 local function setCellValue(key, spec, value)
-    if key == "zone" then
-        db.zoneEnabled[spec] = value and true or false
+    local field = ruleByKey[key].enabledKey
+    if field then
+        db[field][spec] = value
     else
         setRuleSet(key, spec, value)
     end
 end
 
 local function refreshRuleRow(row, key, dual)
+    local rule = ruleByKey[key]
     for spec, cell in ipairs(row.cells) do
         local value = getCellValue(key, spec)
-        if key == "zone" then
-            cell:SetText(value and "Biome sets" or "Off")
+        if rule.enabledKey then
+            cell:SetText(value and rule.choice or "Off")
         else
             cell:SetText(value or "None")
         end
@@ -1125,8 +1304,7 @@ local function refreshRuleRow(row, key, dual)
         row.cells[2]:SetShown(dual)
         row.copy:SetShown(dual)
     end
-    local mode = db.suggestChangesByRule[key]
-    row.mode:SetText(mode == nil and "Global behavior" or (mode and "Override: suggest" or "Override: auto-equip"))
+    row.mode:SetText(modeLabels[db.suggestChangesByRule[key]] or "Global behavior")
 end
 
 refreshWindow = function()
@@ -1138,12 +1316,9 @@ refreshWindow = function()
     window.showSetIcons:SetChecked(db.showSetIcons)
     window.minimapButton:SetChecked(db.showMinimapButton)
     window.floatingButton:SetChecked(db.floatingButton)
-    window.keepSetListOpen:SetChecked(db.keepSetListOpen)
     window.buttonLocked:SetChecked(db.buttonLocked)
     window.buttonLocked:SetEnabled(db.floatingButton)
     window.buttonLocked.label:SetAlpha(db.floatingButton and 1 or 0.5)
-    window.buttonDirection:SetText("Direction: " .. directionLabels[db.buttonDirection])
-    window.buttonDisplay:SetText(displayLabels[db.buttonDisplay])
     local dual = hasSecondarySpec()
     window.secondaryHeader:SetShown(dual)
     for index, key in ipairs(db.ruleOrder) do
@@ -1155,16 +1330,20 @@ refreshWindow = function()
     end
     refreshRuleRow(window.fallbackRow, fallbackRule.key, dual)
     local count = 0
-    for _, biome in ipairs(biomeEntries) do
-        if db.biomeSets[biome.key] then count = count + 1 end
-    end
-    window.zones:SetText("Edit biome sets (" .. count .. ")")
+    for _ in pairs(db.biomeSets) do count = count + 1 end
+    for _ in pairs(db.targetSets) do count = count + 1 end
+    window.assignments:SetText("Edit assignments (" .. count .. ")")
     window.status:SetText(statusText)
     if window:IsShown() and window.quickSetsTab:IsShown() then
         refreshSetOrder(window.quickSetsTab)
     end
-    if window.biomesTab:IsShown() then
-        refreshBiomes(window.biomesTab)
+    local assignments = window.assignmentsTab
+    if window:IsShown() and assignments:IsShown() then
+        if assignments.activePage == assignments.target then
+            refreshTargets(assignments.target)
+        else
+            refreshBiomes(assignments.activePage)
+        end
     end
 end
 
@@ -1190,6 +1369,22 @@ local function createDropdown(parent, width, title, populate)
             populate(menu)
         end)
     end)
+    return dropdown
+end
+
+local function optionDropdown(parent, width, title, settings, key, options, labels, onChange)
+    local dropdown
+    dropdown = createDropdown(parent, width, title, function(menu)
+        for _, option in ipairs(options) do
+            local value = option
+            menu:CreateRadio(labels[value], function() return settings[key] == value end, function()
+                settings[key] = value
+                dropdown:SetText(labels[value])
+                if onChange then onChange() end
+            end)
+        end
+    end)
+    dropdown:SetText(labels[settings[key]])
     return dropdown
 end
 
@@ -1324,7 +1519,7 @@ local function createDragRow(parent, list, orderKey, width, height)
         cancel(self)
         if from and to and from ~= to then
             table.insert(order, to, table.remove(order, from))
-            zoneItemCache = nil
+            itemCache = {}
             if orderKey == "setOrder" and setMenu and setMenu:IsShown() then showSetMenu() end
             refreshWindow()
             evaluate(false)
@@ -1391,23 +1586,10 @@ local function createPanel()
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", frame.StartMoving)
     frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
-    frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    frame.title:SetPoint("TOPLEFT", 20, -16)
-    frame.title:SetText("Forever Gear Switcher")
-    frame.title:SetTextColor(0.55, 0.82, 1)
-    for index, field in ipairs({ "equipped", "suggested" }) do
-        local line = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        line:SetPoint("TOPLEFT", 22, -24 - index * 16)
-        line:SetWidth(606)
-        line:SetJustifyH("LEFT")
-        line:SetWordWrap(false)
-        line:SetTextColor(0.7, 0.78, 0.86)
-        frame[field] = line
-    end
     local close = CreateFrame("Button", nil, frame, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -4, -4)
     frame.panel = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-    frame.panel:SetPoint("TOPLEFT", 12, -104)
+    frame.panel:SetPoint("TOPLEFT", 12, -44)
     frame.panel:SetPoint("BOTTOMRIGHT", -12, 46)
     frame.panel:SetBackdrop({ bgFile = "Interface/Buttons/WHITE8X8", edgeFile = "Interface/Buttons/WHITE8X8", edgeSize = 1 })
     frame.panel:SetBackdropColor(panelColor[1], panelColor[2], panelColor[3], 1)
@@ -1419,14 +1601,15 @@ end
 
 local function createTab(frame, title)
     local page = CreateFrame("Frame", nil, frame)
+    page.tabGroup = frame
     page:SetFrameLevel(frame.panel:GetFrameLevel() + 1)
     page:SetPoint("TOPLEFT", frame.panel, "TOPLEFT")
     page:SetPoint("BOTTOMRIGHT", frame.panel, "BOTTOMRIGHT")
     page:Hide()
     local tab = CreateFrame("Button", nil, frame)
-    tab:SetWidth(132)
+    tab:SetWidth(188)
     tab:SetFrameLevel(frame.panel:GetFrameLevel() + 2)
-    tab.panel, tab.x = frame.panel, 10 + #frame.pages * 136
+    tab.panel, tab.x = frame.panel, 10 + #frame.pages * 192
     tab.background = tab:CreateTexture(nil, "BACKGROUND")
     tab.background:SetAllPoints()
     tab.edges = {}
@@ -1483,19 +1666,19 @@ end
 local ruleColumns = { 130, 280 }
 
 local function addRuleCells(row, key)
-    local shared = ruleByKey[key].shared
+    local rule = ruleByKey[key]
     row.cells = {}
     for spec, x in ipairs(ruleColumns) do
-        if shared and spec == 2 then break end
+        if rule.shared and spec == 2 then break end
         local cellSpec = spec
         local cell
-        if key == "zone" then
-            cell = createDropdown(row, 144, "Specific biomes for " .. specLabels[spec]:lower(), function(menu)
-                menu:CreateRadio("Biome sets", function() return db.zoneEnabled[cellSpec] end, function()
+        if rule.enabledKey then
+            cell = createDropdown(row, 144, rule.label .. " for " .. specLabels[spec]:lower(), function(menu)
+                menu:CreateRadio(rule.choice, function() return getCellValue(key, cellSpec) end, function()
                     setCellValue(key, cellSpec, true)
                     ruleChanged()
                 end)
-                menu:CreateRadio("Off", function() return not db.zoneEnabled[cellSpec] end, function()
+                menu:CreateRadio("Off", function() return not getCellValue(key, cellSpec) end, function()
                     setCellValue(key, cellSpec, false)
                     ruleChanged()
                 end)
@@ -1507,7 +1690,7 @@ local function addRuleCells(row, key)
         cell:SetPoint("LEFT", x, 0)
         row.cells[spec] = cell
     end
-    if shared then
+    if rule.shared then
         row.shared = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.shared:SetPoint("LEFT", ruleColumns[2] + 4, 0)
         row.shared:SetText("Same for both specs")
@@ -1519,15 +1702,17 @@ local function addRuleCells(row, key)
         row.copy:SetPoint("LEFT", 428, 0)
     end
     row.mode = createDropdown(row, 150, "Rule behavior", function(menu)
-        local function option(label, value)
+        local function option(value)
+            local label = modeLabels[value] or "Global behavior"
             menu:CreateRadio(label, function() return db.suggestChangesByRule[key] == value end, function()
                 db.suggestChangesByRule[key] = value
                 ruleChanged()
             end)
         end
-        option("Global behavior", nil)
-        option("Override: suggest", true)
-        option("Override: auto-equip", false)
+        option(nil)
+        option(true)
+        option(false)
+        option("ignore")
     end)
     row.mode:SetPoint("LEFT", 452, 0)
 end
@@ -1538,17 +1723,26 @@ local function createRulesTab(frame)
         db.enabled = self:GetChecked() and true or false
         evaluate(true)
     end)
-    frame.suggestChanges = checkbox(page, 10, 36, "Suggest set changes (show a popup)", function(self)
+    frame.suggestChanges = checkbox(page, 10, 36, "Suggest set changes", function(self)
         db.suggestChanges = self:GetChecked() and true or false
         evaluate(true)
     end)
+    frame.suggestionMethod = optionDropdown(page, 190, "Suggestion method", db, "suggestionMethod",
+        { "POPUP", "GLOW", "SWITCH" }, suggestionLabels)
+    frame.suggestionMethod:SetPoint("TOPRIGHT", -16, -34)
+    local methodLabel = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    methodLabel:SetPoint("RIGHT", frame.suggestionMethod, "LEFT", -6, 0)
+    methodLabel:SetText("Suggestion method:")
+    local methodHint = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    methodHint:SetPoint("TOPRIGHT", -18, -68)
+    methodHint:SetText("When the floating button is hidden, suggestions use a popup.")
     frame.showSetIcons = checkbox(page, 10, 64, "Show set icons in set menus", function(self)
         db.showSetIcons = self:GetChecked() and true or false
     end)
 
     local hint = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOPLEFT", 14, -98)
-    hint:SetText("Drag rule names to the insertion line. The first match wins.")
+    hint:SetText("Drag rules to change priority. The first match wins, skipping ignored rules and dismissed suggestions.")
     local headers = { { "Rule", 14 }, { specLabels[1], 148 }, { specLabels[2], 298 }, { "Mode", 470 } }
     for index, header in ipairs(headers) do
         local text = page:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -1583,15 +1777,15 @@ local function createRulesTab(frame)
     fallbackHint:SetPoint("TOPLEFT", 14, -top - 34)
     fallbackHint:SetText("Default gear applies when no rule above matches. None leaves that rule unused for the spec.")
 
-    frame.zones = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-    frame.zones:SetSize(170, 24)
-    frame.zones:SetPoint("TOPLEFT", 12, -top - 60)
-    frame.zones:SetScript("OnClick", function() selectTab(frame.biomesTab) end)
-    local zonesHint = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    zonesHint:SetPoint("LEFT", frame.zones, "RIGHT", 10, 0)
-    zonesHint:SetWidth(410)
-    zonesHint:SetJustifyH("LEFT")
-    zonesHint:SetText("Specific biomes uses each biome's set, then sets with items for the current biome or zone.")
+    frame.assignments = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    frame.assignments:SetSize(172, 24)
+    frame.assignments:SetPoint("TOPLEFT", 12, -top - 60)
+    frame.assignments:SetScript("OnClick", function() selectTab(frame.assignmentsTab) end)
+    local assignmentsHint = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    assignmentsHint:SetPoint("LEFT", frame.assignments, "RIGHT", 10, 0)
+    assignmentsHint:SetWidth(410)
+    assignmentsHint:SetJustifyH("LEFT")
+    assignmentsHint:SetText("Choose sets for biomes, zone groups and target types. Each rule checks for matching items if no set is assigned.")
     return page
 end
 
@@ -1632,6 +1826,7 @@ refreshBiomes = function(page, rebuild)
     local zone = GetRealZoneText()
     local area = currentArea(zone)
     local subzone = GetSubZoneText()
+    local categories = page.groups and locationGroups or zoneData.biomes
     rememberLocations(zone, subzone)
     local function isHere(key)
         if terrainKeys[key] then return isZoneInBiome(area, key) end
@@ -1639,7 +1834,7 @@ refreshBiomes = function(page, rebuild)
     end
     if not page.selectedBiome then
         local firstHere
-        for _, biome in ipairs(biomeEntries) do
+        for _, biome in ipairs(categories) do
             if isHere(biome.key) then
                 firstHere = firstHere or biome.key
                 if db.biomeSets[biome.key] then
@@ -1648,11 +1843,11 @@ refreshBiomes = function(page, rebuild)
                 end
             end
         end
-        page.selectedBiome = page.selectedBiome or firstHere or biomeEntries[1].key
+        page.selectedBiome = page.selectedBiome or firstHere or categories[1].key
         rebuild = true
     end
     local key = page.selectedBiome
-    for index, biome in ipairs(biomeEntries) do
+    for index, biome in ipairs(categories) do
         local row = page.biomeRows[index] or page.createBiomeRow(index)
         row.key = biome.key
         row.label:SetText(biome.label)
@@ -1663,7 +1858,7 @@ refreshBiomes = function(page, rebuild)
         row.here:SetShown(isHere(row.key))
         if row.key == key then page.heading:SetText(biome.label) end
     end
-    page.biomeList.content:SetHeight(#biomeEntries * 30)
+    page.biomeList.content:SetHeight(#categories * 30)
     page.setDropdown:SetText(db.biomeSets[key] or "None")
     local hasDefaults = terrainKeys[key] == true or zoneData.defaultLocationGroups[key] == true
     page.reset:SetShown(hasDefaults)
@@ -1671,7 +1866,7 @@ refreshBiomes = function(page, rebuild)
     if terrainKeys[key] then
         page.hint:SetText("Check or uncheck zones to customize this biome.")
     else
-        page.hint:SetText("Checked zones and subzones use this group before terrain biomes.")
+        page.hint:SetText("Check a whole zone to include all its subzones.")
     end
     -- Keep rows in place while editing; members move to the top when the list is rebuilt.
     if rebuild or page.listKey ~= key or page.lastZone ~= zone or page.lastSubzone ~= subzone then
@@ -1739,11 +1934,10 @@ refreshBiomes = function(page, rebuild)
     page.content:SetHeight(math.max(1, #page.entries * step))
 end
 
-local function createBiomesTab(frame)
-    local page = createTab(frame, "Biomes & zones")
+local function createBiomeList(page)
     page.biomeList = CreateFrame("Frame", nil, page)
     page.biomeList:SetAllPoints()
-    addScrollList(page.biomeList, 8, 8, 178, 42)
+    addScrollList(page.biomeList, 8, 8, 178, page.groups and 42 or 8)
     page.biomeRows = {}
     page.createBiomeRow = function(index)
         local row = CreateFrame("Button", nil, page.biomeList.content)
@@ -1773,6 +1967,9 @@ local function createBiomesTab(frame)
         page.biomeRows[index] = row
         return row
     end
+end
+
+local function createGroupEditor(page)
     local newGroup = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
     newGroup:SetSize(178, 26)
     newGroup:SetPoint("BOTTOMLEFT", 8, 8)
@@ -1819,6 +2016,14 @@ local function createBiomesTab(frame)
         setStatus("Created location group: " .. label)
         refreshBiomes(page, true)
     end)
+    return function() closeNameEditor(groupName) end
+end
+
+local function createLocationTab(frame, groups)
+    local page = createTab(frame, groups and "Zones" or "Biomes")
+    page.groups = groups
+    createBiomeList(page)
+    local closeEditor = groups and createGroupEditor(page)
     local divider = page:CreateTexture(nil, "ARTWORK")
     divider:SetPoint("TOPLEFT", 212, -8)
     divider:SetPoint("BOTTOMLEFT", 212, 8)
@@ -1862,30 +2067,106 @@ local function createBiomesTab(frame)
     end)
     page:SetScript("OnShow", function(self) refreshBiomes(self, true) end)
     page:SetScript("OnHide", function()
-        closeNameEditor(groupName)
+        if closeEditor then closeEditor() end
         page.search:ClearFocus()
     end)
     return page
 end
 
-local function menuOption(parent, x, y, key, title, options, labels)
-    local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    button:SetSize(156, 26)
-    button:SetPoint("TOPLEFT", x, -y)
-    button:SetScript("OnClick", function(self)
-        MenuUtil.CreateContextMenu(self, function(_, menu)
-            menu:CreateTitle(title)
-            for _, option in ipairs(options) do
-                local value = option
-                menu:CreateRadio(labels[value], function() return db[key] == value end, function()
-                    db[key] = value
-                    if setMenu and setMenu:IsShown() then showSetMenu() end
-                    refreshWindow()
-                end)
-            end
-        end)
-    end)
-    return button
+local function createTargetRow(page, creature)
+    local row = CreateFrame("Frame", nil, page.content)
+    row:SetSize(page.content:GetWidth(), 30)
+    row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.label:SetPoint("LEFT", 6, 0)
+    row.label:SetWidth(184)
+    row.label:SetJustifyH("LEFT")
+    row.label:SetWordWrap(false)
+    row.label:SetText(creature)
+    row.setDropdown = createSetDropdown(row, 240, function() return db.targetSets[creature] end,
+        function(name) db.targetSets[creature] = name end)
+    row.setDropdown:SetPoint("LEFT", 200, 0)
+    row.current = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.current:SetPoint("LEFT", row.setDropdown, "RIGHT", 12, 0)
+    row.current:SetText("|cff7fff7fcurrent target|r")
+    page.rows[creature] = row
+    return row
+end
+
+refreshTargets = function(page)
+    local current = currentCreature()
+    local names, seen = {}, {}
+    local function add(name)
+        if name and not seen[name] then
+            names[#names + 1] = name
+            seen[name] = true
+        end
+    end
+    for _, name in ipairs(zoneData.targetTypes) do add(name) end
+    -- Clients without type IDs can return additional or localized names.
+    for name in pairs(db.targetSets) do add(name) end
+    add(current)
+    table.sort(names)
+    page.current:SetText("Current target: " .. (current or "none")
+        .. (ruleEnabled("target", activeSpec()) and "" or "     Target is off for this spec. Enable it on Rules."))
+    for index, name in ipairs(names) do
+        local row = page.rows[name] or createTargetRow(page, name)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 0, -(index - 1) * 30)
+        row.setDropdown:SetText(db.targetSets[name] or "None")
+        row.current:SetShown(name == current)
+        row:Show()
+    end
+    for name, row in pairs(page.rows) do
+        if not seen[name] then row:Hide() end
+    end
+    page.content:SetHeight(#names * 30)
+end
+
+local function createAssignmentsTab(frame)
+    local page = createTab(frame, "Biomes, zones & targets")
+    page.pages = {}
+    page.panel = CreateFrame("Frame", nil, page)
+    page.panel:SetPoint("TOPLEFT", 0, -38)
+    page.panel:SetPoint("BOTTOMRIGHT")
+    local line = page.panel:CreateTexture(nil, "BORDER")
+    line:SetPoint("TOPLEFT")
+    line:SetPoint("TOPRIGHT")
+    line:SetHeight(1)
+    line:SetColorTexture(accentColor[1], accentColor[2], accentColor[3], 1)
+    page.biomes = createLocationTab(page, false)
+    page.zones = createLocationTab(page, true)
+    local target = createTab(page, "Target")
+    page.target = target
+    target.current = target:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    target.current:SetPoint("TOPLEFT", 16, -14)
+    local hint = target:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hint:SetPoint("TOPLEFT", 16, -36)
+    hint:SetText("Choose a set for each creature type. None checks your quick sets for recognized items instead.")
+    addScrollList(target, 10, 58, 576, 10)
+    target:SetScript("OnShow", refreshTargets)
+    page:SetScript("OnShow", function(self) selectTab(self.activePage or self.biomes) end)
+    page:SetScript("OnHide", function(self) self.activePage:Hide() end)
+    return page
+end
+
+local function createMenuOptions(page, top, settings)
+    local controls = {}
+    local function refreshMenu()
+        if setMenu and setMenu:IsShown() and menuAnchor.menuSettings == settings then showSetMenu() end
+    end
+    local function option(key, title, values, labels)
+        local dropdown = optionDropdown(page, 164, title, settings, key, values, labels, refreshMenu)
+        dropdown:SetPoint("TOPLEFT", 446, -top)
+        local label = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        label:SetPoint("LEFT", dropdown, "LEFT", -120, 0)
+        label:SetText(title .. ":")
+        controls[key] = dropdown
+        top = top + 30
+    end
+    option("direction", "List direction", { "UP", "DOWN", "LEFT", "RIGHT" }, directionLabels)
+    option("display", "List contents", { "ICONS", "NAMES", "BOTH" }, displayLabels)
+    option("keepOpen", "After equipping", { false, true }, { [false] = "Close list", [true] = "Keep list open" })
+    return controls
 end
 
 local function createQuickSetsTab(frame)
@@ -1900,29 +2181,24 @@ local function createQuickSetsTab(frame)
         db.showMinimapButton = self:GetChecked() and true or false
         updateGearButton()
     end)
-    frame.floatingButton = checkbox(page, 300, 36, "Show floating button", function(self)
+    frame.minimapMenu = createMenuOptions(page, 42, db.minimapMenu)
+    frame.floatingButton = checkbox(page, 300, 152, "Show floating button", function(self)
         db.floatingButton = self:GetChecked() and true or false
         updateGearButton()
         refreshWindow()
     end)
-    frame.buttonLocked = checkbox(page, 300, 64, "Lock floating button", function(self)
+    frame.floatingMenu = createMenuOptions(page, 186, db.floatingMenu)
+    frame.buttonLocked = checkbox(page, 300, 276, "Lock floating button", function(self)
         db.buttonLocked = self:GetChecked() and true or false
         updateGearButton()
     end)
-    frame.keepSetListOpen = checkbox(page, 300, 92, "Keep set list open after equipping", function(self)
-        db.keepSetListOpen = self:GetChecked() and true or false
-    end)
-    frame.buttonDirection = menuOption(page, 302, 132, "buttonDirection", "Set list direction",
-        { "UP", "DOWN", "LEFT", "RIGHT" }, directionLabels)
-    frame.buttonDisplay = menuOption(page, 464, 132, "buttonDisplay", "Show in quick set list",
-        { "ICONS", "NAMES", "BOTH" }, displayLabels)
     return page
 end
 
 createWindow = function()
     local frame = createPanel()
     frame.rulesTab = createRulesTab(frame)
-    frame.biomesTab = createBiomesTab(frame)
+    frame.assignmentsTab = createAssignmentsTab(frame)
     frame.quickSetsTab = createQuickSetsTab(frame)
     frame:SetScript("OnHide", function()
         if pendingSuggestion then evaluate(true) end
@@ -1956,6 +2232,7 @@ events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+events:RegisterEvent("PLAYER_TARGET_CHANGED")
 events:RegisterEvent("EQUIPMENT_SETS_CHANGED")
 events:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
 events:RegisterEvent("PLAYER_TALENT_UPDATE")
@@ -1968,6 +2245,7 @@ events:SetScript("OnEvent", function(_, event, name)
             ForeverGearSwitcherDB = {}
         end
         db = ForeverGearSwitcherDB
+        local upgrading = next(db) ~= nil
         db.enabled = db.enabled == true
         migrateZones()
         db.customBiomes = type(db.customBiomes) == "table" and db.customBiomes or {}
@@ -1976,8 +2254,11 @@ events:SetScript("OnEvent", function(_, event, name)
         if previousSchema < 2 then
             migrateRuleColumns()
         end
-        if previousSchema < schemaVersion then
+        if previousSchema < 3 then
             migrateSharedRulesAndLocations()
+        end
+        if previousSchema < schemaVersion then
+            migrateSplitRulesAndMenus(upgrading)
             db.schemaVersion = schemaVersion
         end
         rebuildBiomeEntries()
@@ -1988,10 +2269,10 @@ events:SetScript("OnEvent", function(_, event, name)
         db.setOrder = type(db.setOrder) == "table" and db.setOrder or {}
         db.floatingButton = db.floatingButton == true
         db.showMinimapButton = db.showMinimapButton ~= false
-        db.keepSetListOpen = db.keepSetListOpen == true
         db.mapAngle = type(db.mapAngle) == "number" and db.mapAngle or -3 * math.pi / 4
-        db.buttonDirection = directionLabels[db.buttonDirection] and db.buttonDirection or "DOWN"
-        db.buttonDisplay = displayLabels[db.buttonDisplay] and db.buttonDisplay or "ICONS"
+        db.minimapMenu = sanitizeMenu(db.minimapMenu)
+        db.floatingMenu = sanitizeMenu(db.floatingMenu)
+        db.suggestionMethod = suggestionLabels[db.suggestionMethod] and db.suggestionMethod or "POPUP"
         db.buttonLocked = db.buttonLocked ~= false
         db.buttonX = type(db.buttonX) == "number" and db.buttonX or 0
         db.buttonY = type(db.buttonY) == "number" and db.buttonY or 100
@@ -2010,13 +2291,21 @@ events:SetScript("OnEvent", function(_, event, name)
         end
         events:UnregisterEvent("ADDON_LOADED")
     elseif db then
+        if event == "PLAYER_TARGET_CHANGED" then
+            local assignments = window and window.assignmentsTab
+            if assignments and window:IsShown() and assignments:IsShown() and assignments.target:IsShown() then
+                refreshTargets(assignments.target)
+            end
+            evaluate(false)
+            return
+        end
         if event == "EQUIPMENT_SETS_CHANGED" then
-            zoneItemCache = nil
+            itemCache = {}
             if setMenu and setMenu:IsShown() then showSetMenu() end
         end
         refreshWindow()
         -- A previously active set may no longer be equipped after a world or equipment change.
-        evaluate(targetWasEquipped)
+        evaluate(targetWasEquipped or (event == "EQUIPMENT_SETS_CHANGED" and pendingSuggestion ~= nil))
     end
 end)
 events:SetScript("OnUpdate", function(_, elapsed)

@@ -1,3 +1,13 @@
+## 1.5.0
+
+- Split **Specific biomes** into **Zones** and **Biomes**. Each now has its own priority, spec choices and mode. Existing choices carry over to both, with Zones first.
+- Add **Target** to choose gear for creature types such as Humanoid and Undead. Open **Biomes, zones & targets** for separate **Biomes**, **Zones** and **Target** tabs. On existing characters, choose **Target sets** on Rules to opt in.
+- Choose a **Popup**, a bright **Floating button glow**, or a **Switch icon** beside the floating button. The icon follows the floating list direction. Hidden floating buttons use the popup instead.
+- Make the floating button square. Set the list direction, icons or names, and whether the list stays open separately for each button. Both start with your previous preferences.
+- Skip dismissed suggestions and continue down the rules. Dismounting can now return you to **Default gear** even after you dismissed a biome suggestion.
+- Use **Override: ignore** to skip a rule without losing its assignments.
+- Remove the text at the top left of settings. Hover over either gear button to see your equipped and suggested sets.
+
 ## 1.4.0
 
 - Show or hide the minimap and floating buttons independently. Resize the unlocked floating button with its lower-right grip.
