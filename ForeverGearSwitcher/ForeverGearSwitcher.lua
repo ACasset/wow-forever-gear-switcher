@@ -6,6 +6,10 @@ local statusText = "Ready"
 local lastTarget
 local targetWasEquipped
 local elapsedTime = 0
+local pendingAuto
+local pendingCast
+local automaticAttempt
+local retryElapsed = 0
 local suggestionPopup
 local pendingSuggestion
 local dismissed
@@ -33,6 +37,7 @@ local gearTexture = "Interface/PaperDollInfoFrame/UI-GearManager-Button"
 local schemaVersion = 5
 local minimapOffset = 8
 local switchGap = 3
+local retryInterval = 2
 local minButtonSize, maxButtonSize = 24, 96
 local panelColor = { 0.075, 0.095, 0.13 }
 local accentColor = { 0.25, 0.55, 0.7 }
@@ -708,7 +713,7 @@ local function clearSuggestion()
     setSuggestionVisual(nil)
 end
 
-local function equipSet(name, label)
+local function equipSet(name, label, automatic)
     if InCombatLockdown() then
         setStatus("Cannot equip a set during combat.")
         return false
@@ -718,13 +723,23 @@ local function equipSet(name, label)
         setStatus("Set not found: " .. name)
         return false
     end
-    if C_EquipmentSet.UseEquipmentSet(id) then
+    local attempt = automatic and { id = id }
+    if attempt then automaticAttempt = attempt end
+    local success = C_EquipmentSet.UseEquipmentSet(id)
+    if attempt then automaticAttempt = nil end
+    if success and not (attempt and attempt.failed) then
         equippedBy = { name = name, label = label }
         setStatus("Equipped: " .. name)
         return true
     end
-    setStatus("Could not equip " .. name .. ". Check your bags.")
+    setStatus("Could not equip " .. name .. ". Check your bags."
+        .. (automatic and " Retrying automatically." or ""))
     return false
+end
+
+local function isCasting()
+    return (type(UnitCastingInfo) == "function" and UnitCastingInfo("player"))
+        or (type(UnitChannelInfo) == "function" and UnitChannelInfo("player"))
 end
 
 local function acceptSuggestion(autoEquip)
@@ -832,6 +847,11 @@ local function applyTarget(match, reason, force)
         tostring(match and match.context or ""),
         tostring(match and match.spec or ""),
     }, "\31")
+    if pendingAuto ~= targetKey then
+        pendingAuto = nil
+        pendingCast = false
+        retryElapsed = 0
+    end
     if not force and targetKey == lastTarget
         and (not pendingSuggestion or pendingSuggestion.zone == GetRealZoneText()) then
         return
@@ -840,22 +860,26 @@ local function applyTarget(match, reason, force)
     lastTarget = targetKey
     targetWasEquipped = false
     if not target then
+        pendingAuto = nil
         clearSuggestion()
         setStatus(reason)
         return
     end
     if inCombat then
+        pendingAuto = nil
         clearSuggestion()
         setStatus("Waiting until combat ends: " .. target)
         return
     end
     if not id then
+        pendingAuto = nil
         clearSuggestion()
         setStatus("Set not found: " .. target)
         return
     end
     local _, _, _, isEquipped = C_EquipmentSet.GetEquipmentSetInfo(id)
     if isEquipped then
+        pendingAuto = nil
         targetWasEquipped = true
         clearSuggestion()
         setStatus("Active: " .. target)
@@ -867,8 +891,21 @@ local function applyTarget(match, reason, force)
     end
     if not suggestChanges or db.autoEquipSets[target] == true then
         clearSuggestion()
-        equipSet(target, describeRule(match))
+        if isCasting() then
+            pendingAuto = targetKey
+            pendingCast = true
+            retryElapsed = 0
+            setStatus("Waiting until casting or channeling ends: " .. target)
+        elseif equipSet(target, describeRule(match), true) then
+            pendingAuto = nil
+            pendingCast = false
+        else
+            pendingAuto = targetKey
+            pendingCast = false
+            retryElapsed = 0
+        end
     else
+        pendingAuto = nil
         showSuggestion(match)
         setStatus("")
     end
@@ -2302,7 +2339,12 @@ events:RegisterEvent("PLAYER_TARGET_CHANGED")
 events:RegisterEvent("EQUIPMENT_SETS_CHANGED")
 events:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
 events:RegisterEvent("PLAYER_TALENT_UPDATE")
-events:SetScript("OnEvent", function(_, event, name)
+events:RegisterEvent("UNIT_SPELLCAST_STOP")
+events:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
+events:RegisterEvent("UNIT_SPELLCAST_FAILED")
+events:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
+events:RegisterEvent("EQUIPMENT_SWAP_FINISHED")
+events:SetScript("OnEvent", function(_, event, name, setID)
     if event == "ADDON_LOADED" then
         if name ~= addonName then
             return
@@ -2367,6 +2409,17 @@ events:SetScript("OnEvent", function(_, event, name)
         end
         events:UnregisterEvent("ADDON_LOADED")
     elseif db then
+        if event == "EQUIPMENT_SWAP_FINISHED" then
+            if automaticAttempt and not name and (not setID or setID == automaticAttempt.id) then
+                automaticAttempt.failed = true
+            end
+            return
+        end
+        if event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED"
+            or event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+            if name == "player" and pendingAuto and not isCasting() then evaluate(true) end
+            return
+        end
         if event == "PLAYER_TARGET_CHANGED" then
             local assignments = window and window.assignmentsTab
             if assignments and window:IsShown() and assignments:IsShown() and assignments.target:IsShown() then
@@ -2410,8 +2463,9 @@ events:SetScript("OnUpdate", function(_, elapsed)
         return
     end
     elapsedTime = elapsedTime + elapsed
+    if pendingAuto then retryElapsed = retryElapsed + elapsed end
     if elapsedTime >= 0.5 then
         elapsedTime = 0
-        evaluate(false)
+        evaluate(pendingAuto ~= nil and (pendingCast or retryElapsed >= retryInterval) and not isCasting())
     end
 end)

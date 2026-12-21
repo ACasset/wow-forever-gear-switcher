@@ -1,10 +1,11 @@
-## 1.6.0
+## 1.5.1
 
 - Choose separate equipment sets for each spec in **Biomes**, **Zones** and **Target**. Existing assignments carry over to both specs.
 - Open each assignment page directly from its rule, and enable or disable that rule for each spec on the assignment page.
 - Show equipped and suggested sets and their reasons at the top of settings, including long descriptions.
 - Clear assignments when their equipment set is deleted or renamed.
 - Remove the blue outline from the floating button without changing its menu.
+- Retry automatic gear changes blocked by casting, channeling, or other temporary problems.
 
 ## 1.5.0
 

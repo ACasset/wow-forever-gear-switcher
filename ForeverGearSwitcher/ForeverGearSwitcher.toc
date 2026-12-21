@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Forever Gear Switcher
 ## Notes: Switch Blizzard equipment sets for swimming, mounting, zones, biomes, target types and talent groups.
-## Version: 1.6.0
+## Version: 1.5.1
 ## IconTexture: Interface\AddOns\ForeverGearSwitcher\Icon
 ## SavedVariablesPerCharacter: ForeverGearSwitcherDB
 

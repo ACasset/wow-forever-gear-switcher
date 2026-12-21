@@ -1043,4 +1043,112 @@ local onlyTargets = { schemaVersion = 4, targetSets = { Undead = "Forest" } }
 loadAddon(onlyTargets)
 assert(onlyTargets.targetSets.Undead[1] == "Forest" and onlyTargets.targetSets.Undead[2] == "Forest")
 
+do
+    local casting, channeling, calls = false, false, {}
+    UnitCastingInfo = function(unit) assert(unit == "player"); return casting and "Cast" end
+    UnitChannelInfo = function(unit) assert(unit == "player"); return channeling and "Channel" end
+    local originalUseSet = C_EquipmentSet.UseEquipmentSet
+    C_EquipmentSet.UseEquipmentSet = function(id)
+        calls[#calls + 1] = id
+        equipped = id
+        return true
+    end
+    zone, subzone, creature, specGroup, mounted, equipped = "Nowhere", "", nil, 1, true, nil
+    local retryProfile = { schemaVersion = 5, enabled = true,
+        ruleSets = { mounted = { "Dunes" }, fallback = { "Forest" } } }
+    events = loadAddon(retryProfile)
+    events:fire("OnEvent", "PLAYER_ENTERING_WORLD")
+    assert(equipped == 1 and #calls == 1)
+
+    -- Dismounting during a cast waits without issuing an equip request.
+    mounted, casting = false, true
+    events:fire("OnUpdate", 0.5)
+    ForeverGearSwitcherButton:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    assert(equipped == 1 and #calls == 1 and settings.status.text:find("Waiting until casting"))
+    events:fire("OnEvent", "UNIT_SPELLCAST_STOP", "target")
+    events:fire("OnEvent", "UNIT_SPELLCAST_STOP", "player")
+    assert(#calls == 1)
+    casting, channeling = false, true
+    events:fire("OnEvent", "UNIT_SPELLCAST_STOP", "player")
+    assert(#calls == 1)
+    channeling = false
+    events:fire("OnEvent", "UNIT_SPELLCAST_CHANNEL_STOP", "player")
+    assert(equipped == 2 and #calls == 2)
+
+    mounted, casting = true, true
+    events:fire("OnUpdate", 0.5)
+    mounted = false
+    events:fire("OnUpdate", 0.5)
+    casting = false
+    events:fire("OnEvent", "UNIT_SPELLCAST_INTERRUPTED", "player")
+    assert(equipped == 2 and #calls == 2)
+
+    -- A cast that is still reported in its stop event is retried on the next poll.
+    mounted, casting = true, true
+    events:fire("OnUpdate", 0.5)
+    events:fire("OnEvent", "UNIT_SPELLCAST_STOP", "player")
+    casting = false
+    events:fire("OnUpdate", 0.5)
+    assert(equipped == 1 and #calls == 3)
+
+    -- Failed automatic requests are throttled, and obsolete requests are discarded.
+    local fail = true
+    C_EquipmentSet.UseEquipmentSet = function(id)
+        calls[#calls + 1] = id
+        if fail then return false end
+        equipped = id
+        return true
+    end
+    mounted = false
+    events:fire("OnUpdate", 0.5)
+    assert(#calls == 4 and settings.status.text:find("Retrying automatically"))
+    events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
+    events:fire("OnUpdate", 1.5)
+    assert(#calls == 4)
+    mounted = true
+    events:fire("OnUpdate", 0.5)
+    events:fire("OnUpdate", 3)
+    assert(#calls == 4 and equipped == 1)
+    mounted = false
+    events:fire("OnUpdate", 0.5)
+    assert(#calls == 5)
+    fail = false
+    events:fire("OnUpdate", 2)
+    assert(#calls == 6 and equipped == 2)
+    events:fire("OnUpdate", 4)
+    assert(#calls == 6)
+
+    -- The equipment manager can report a failed swap during an otherwise successful call.
+    C_EquipmentSet.UseEquipmentSet = function(id)
+        calls[#calls + 1] = id
+        events:fire("OnEvent", "EQUIPMENT_SWAP_FINISHED", false, id)
+        return true
+    end
+    mounted = true
+    events:fire("OnUpdate", 0.5)
+    assert(#calls == 7 and equipped == 2 and settings.status.text:find("Retrying automatically"))
+    C_EquipmentSet.UseEquipmentSet = function(id)
+        calls[#calls + 1] = id
+        equipped = id
+        return true
+    end
+    events:fire("OnUpdate", 2)
+    assert(#calls == 8 and equipped == 1)
+
+    C_EquipmentSet.UseEquipmentSet = function(id)
+        calls[#calls + 1] = id
+        return false
+    end
+    mounted = false
+    events:fire("OnUpdate", 0.5)
+    assert(#calls == 9)
+    settings.suggestChanges:click(true)
+    events:fire("OnUpdate", 4)
+    assert(#calls == 9 and equipped == 1)
+
+    C_EquipmentSet.UseEquipmentSet = originalUseSet
+    UnitCastingInfo, UnitChannelInfo = nil, nil
+end
+
 print("Gear switcher scenarios passed")

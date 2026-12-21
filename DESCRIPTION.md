@@ -34,7 +34,7 @@ Drag a rule name to the insertion line to change priority. The first eligible ma
 
 Your settings carry over automatically, including existing biome, zone and target sets for both specs. **Zones** and **Biomes** replace **Specific biomes** in that order, keeping your spec choices and mode. On older characters, **Target** starts off so you can opt in. Each button starts with your previous quick list preferences.
 
-The addon leaves your current gear unchanged if no rule matches and does not automatically remember or restore previous gear. Repeated notifications on battleground entry won't trigger duplicate gear requests. Deleted or renamed sets are cleared from assignments. If a set cannot be equipped, use **Retry** after checking its required items.
+The addon leaves your current gear unchanged if no rule matches and does not automatically remember or restore previous gear. Repeated notifications on battleground entry won't trigger duplicate successful gear requests. Deleted or renamed sets are cleared from assignments. Automatic changes blocked by casting or other temporary problems are retried; check the required items if a problem persists.
 
 ## Suggestions
 
@@ -60,4 +60,4 @@ Choose which gear buttons to show on **Quick sets**. Drag the minimap button aro
 
 ## Combat
 
-Gear cannot be changed during combat. Forever Gear Switcher applies the set that currently matches after combat ends. It does not replay outdated changes or queue manual selections made during combat.
+Gear cannot be changed during combat. Forever Gear Switcher applies the set that currently matches after combat or casting ends. It does not replay outdated changes or queue manual selections.

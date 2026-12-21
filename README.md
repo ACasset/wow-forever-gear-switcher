@@ -19,7 +19,7 @@ Drag a rule name to the insertion line to change its priority. The first matchin
 
 Settings migrate automatically. Existing biome, zone and target assignments carry over to both specs. **Zones** and **Biomes** replace **Specific biomes** at its old priority, in that order, and inherit its spec choices and mode. **Target** is off for older characters until enabled for a spec. Both quick lists inherit your previous shared settings. Older profiles keep the primary swimming and mounted choices (or secondary if primary was empty), spec rules become **Default gear**, and custom zones become **Imported locations**.
 
-Equipment cannot be switched during combat. The addon applies the currently matching set after combat ends, rather than replaying old changes. Duplicate notifications during battleground entry or a gear swap do not repeat the same request. If a set cannot be equipped, check its items in your bags, then click **Retry**. Deleted or renamed sets are cleared from assignments; select a renamed set again. The addon polls swimming and mounting twice per second.
+Equipment cannot be switched during combat. The addon applies the currently matching set after combat ends, rather than replaying old changes. Automatic changes blocked by casting or channeling are retried when the spell ends. Other failed automatic changes are retried periodically; check your bags if a problem persists. Duplicate notifications during battleground entry or a gear swap do not repeat a successful request. Deleted or renamed sets are cleared from assignments; select a renamed set again. The addon polls swimming and mounting twice per second.
 
 ## Quick gear button
 
@@ -64,8 +64,8 @@ When a pull request is merged, the **Tag merged version** workflow reads `## Ver
 You can also push a tag manually to run the **Package addon** workflow:
 
 ```sh
-git tag 1.6.0
-git push origin 1.6.0
+git tag 1.5.1
+git push origin 1.5.1
 ```
 
 The packaging workflow creates an artifact named `ForeverGearSwitcher-<tag>`. Download its ZIP from the workflow run's artifacts; the ZIP directly contains the `ForeverGearSwitcher/` addon folder, with no nested ZIP. No publishing credentials are required. Tags containing `/` cannot be used as artifact names.
@@ -73,5 +73,5 @@ The packaging workflow creates an artifact named `ForeverGearSwitcher-<tag>`. Do
 To build an installable ZIP locally using the checked-in TOC version, run this from the repository root:
 
 ```sh
-zip -r -X ForeverGearSwitcher-1.6.0.zip ForeverGearSwitcher
+zip -r -X ForeverGearSwitcher-1.5.1.zip ForeverGearSwitcher
 ```
