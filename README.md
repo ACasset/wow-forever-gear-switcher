@@ -10,34 +10,34 @@ Copy the `ForeverGearSwitcher` folder into your Forever client's `Interface/AddO
 
 1. Create equipment sets in the game's Equipment Manager first.
 2. Type `/fgs` or right-click either gear button to open settings. On **Rules**, choose one set for **Swimming** and one for **Mounted**; each applies to both specs.
-3. Choose **Default gear** and enable or turn off **Zones**, **Biomes** and **Target** separately for each spec. The duplicate icon copies the primary value to the secondary column, which appears after you learn dual specialization.
-4. Click **Edit assignments** to open **Biomes, zones & targets** and assign sets. Choose how to handle suggestions, then enable automatic switching.
+3. Choose **Default gear** for each spec. The duplicate icon copies the primary value to the secondary column, which appears after you learn dual specialization.
+4. Use the **Zones**, **Biomes** or **Target** rule's assignment button, or click **Edit assignments**. Enable each rule for the desired specs and choose their sets. Choose how to handle suggestions, then enable automatic switching.
 
-Hover over either gear button to see the equipped and suggested sets and the rules that selected them. Sets chosen from the quick list say so. For sets equipped elsewhere, the tooltip shows the first enabled rule assigned to them.
+The top of settings and the gear button tooltips show the equipped and suggested sets and their reasons. Sets chosen from the quick list say so. For sets equipped elsewhere, the first enabled rule assigned to them is shown.
 
 Drag a rule name to the insertion line to change its priority. The first matching rule wins, skipping ignored rules and dismissed suggestions. **Default gear** always applies last. **None** on Rules skips that assignment. If nothing matches, the addon leaves your current gear alone rather than restoring previous gear.
 
-Settings migrate automatically. **Zones** and **Biomes** replace **Specific biomes** at its old priority, in that order, and inherit its spec choices and mode. **Target** is off for existing characters until you choose **Target sets** for a spec. Both quick lists inherit your previous shared settings. Older profiles keep the primary swimming and mounted choices (or secondary if primary was empty), spec rules become **Default gear**, and custom zones become **Imported locations**.
+Settings migrate automatically. Existing biome, zone and target assignments carry over to both specs. **Zones** and **Biomes** replace **Specific biomes** at its old priority, in that order, and inherit its spec choices and mode. **Target** is off for older characters until enabled for a spec. Both quick lists inherit your previous shared settings. Older profiles keep the primary swimming and mounted choices (or secondary if primary was empty), spec rules become **Default gear**, and custom zones become **Imported locations**.
 
-Equipment cannot be switched during combat. The addon applies the currently matching set after combat ends, rather than replaying old changes. Duplicate notifications during battleground entry or a gear swap do not repeat the same request. If a set is missing or cannot be equipped, check its name and items in your bags, then click **Retry**. Renaming or deleting an equipment set requires selecting it again. The addon polls swimming and mounting twice per second.
+Equipment cannot be switched during combat. The addon applies the currently matching set after combat ends, rather than replaying old changes. Automatic changes blocked by casting or channeling are retried when the spell ends. Other failed automatic changes are retried periodically; check your bags if a problem persists. Duplicate notifications during battleground entry or a gear swap do not repeat a successful request. Deleted or renamed sets are cleared from assignments; select a renamed set again. The addon polls swimming and mounting twice per second.
 
 ## Quick gear button
 
 Use **Show minimap button** and **Show floating button** on **Quick sets** to show either, both, or neither. You can always reopen settings with `/fgs`. Drag the round button around the minimap. Middle-click the square floating button or use **Lock floating button** to unlock it, then drag its body to move it or its lower-right grip to resize it. Visibility, positions, and size are saved per character.
 
-Left-click either button to toggle its quick list. Each button has its own dropdowns for **List direction**, **List contents** (icons, names, or both), and **After equipping** (close the list or keep it open). The list flips or wraps near screen edges. **Show set icons in set menus** on **Rules** controls the set dropdowns separately.
+Left-click either button to toggle its quick list. On **Quick sets**, use **List anchor** to choose the side or corner where the first set appears, and **List flow** to choose the direction the remaining sets extend. Each button has its own grids, **List contents** (icons, names, or both), and **After equipping** (close the list or keep it open). The list can flip or wrap near screen edges. **Show set icons in set menus** on **Rules** controls the set dropdowns separately.
 
 Click a set to equip it. Manual selection is unavailable in combat and is not queued. Drag sets to the insertion line on **Quick sets** to reorder them. This also changes which set wins for matching items, but doesn't reorder Blizzard's Equipment Manager.
 
 ## Biomes, zones & targets
 
-Each subtab controls a separate rule. Within a rule, an assigned set takes priority. Otherwise the addon looks through quick sets in order for a recognized item. Turn that rule **Off** for a spec to skip both kinds of match.
+Each subtab controls a separate rule. Choose a set for each available spec and use the spec checkbox to enable or disable the rule. Within a rule, an assigned set takes priority. Otherwise the addon looks through quick sets in order for a recognized item. Disable the rule for a spec to skip both kinds of match.
 
 - **Biomes** uses the first matching terrain biome with an assigned set. Recognized subzones such as Gadgetzan, and subzones you add to a biome, use their own biomes instead of their zone's.
 - **Zones** checks custom groups first, then **Alterac Valley**, **Battlegrounds**, and **Plaguelands and dungeons** (Eastern and Western Plaguelands, Scholomance, Stratholme, and Naxxramas). Selecting a whole zone covers its subzones. Zone items include battleground insignias and Argent Dawn trinkets.
 - **Target** matches the current target's creature type. Assign sets to types such as Humanoid or Undead. Recognized items include the Rogue's Royal Seal of Eldre'Thalas for Humanoids and Seal of the Dawn for Undead. With no target or no creature type, this rule is skipped.
 
-Click **New location group**, type a name, and press Enter. Choose an **Equipment set**, then check the zones or subzones it should cover. Use **Search zones** to filter by name. Rows label whole zones (including instances) and subzones separately; legacy names without a known type are marked **Unclassified**. The list includes locations from the [WoW Forever biome guide](https://wowforever.be/fr/guides/biomes/), Barrow Deeps, Hyjal Summit, and locations you visit. **Restore default zones** resets membership for the selected built-in entry.
+Click **New location group**, type a name, and press Enter. Choose the sets for your specs, then check the zones or subzones it should cover. Use **Search zones** to filter by name. Rows label whole zones (including instances) and subzones separately; legacy names without a known type are marked **Unclassified**. The list includes locations from the [WoW Forever biome guide](https://wowforever.be/fr/guides/biomes/), Barrow Deeps, Hyjal Summit, and locations you visit. **Restore default zones** resets membership for the selected built-in entry.
 
 Names must match the client's zone text. The guide uses English names; the picker also includes your current zone and subzone and automatically imports previous zone names and comma-separated additions, including localized names. The catalogue in `ForeverGearSwitcher/ZoneData.lua` covers selected items, not every possible variant.
 
@@ -45,7 +45,7 @@ Names must match the client's zone text. The guide uses English names; the picke
 
 **Suggest set changes** sets the default behavior. Each rule can use **Global behavior**, **Override: suggest**, **Override: auto-equip**, or **Override: ignore**. Ignoring a rule skips it without clearing its settings. A checked set on **Quick sets** skips prompts across all eligible rules.
 
-Choose a **Suggestion method** on **Rules**. The default **Popup** explains the match. **Floating button glow** lights up the square button; **Switch icon** shows a separate button in the floating list's direction. If the floating button is hidden, the popup is used instead.
+Choose a **Suggestion method** on **Rules**. The default **Popup** explains the match. **Floating button glow** lights up the square button; **Switch icon** shows a separate button at the floating list's anchor. If the floating button is hidden, the popup is used instead.
 
 On the glowing button or switch icon, left-click to **Equip** once, right-click to **Dismiss**, or Shift-left-click to **Auto-equip** now and save the rule's auto-equip override if successful. While the button glows, Ctrl-left-click opens the quick list and Ctrl-right-click opens settings.
 
@@ -64,8 +64,8 @@ When a pull request is merged, the **Tag merged version** workflow reads `## Ver
 You can also push a tag manually to run the **Package addon** workflow:
 
 ```sh
-git tag 1.5.0
-git push origin 1.5.0
+git tag 1.5.1
+git push origin 1.5.1
 ```
 
 The packaging workflow creates an artifact named `ForeverGearSwitcher-<tag>`. Download its ZIP from the workflow run's artifacts; the ZIP directly contains the `ForeverGearSwitcher/` addon folder, with no nested ZIP. No publishing credentials are required. Tags containing `/` cannot be used as artifact names.
@@ -73,5 +73,5 @@ The packaging workflow creates an artifact named `ForeverGearSwitcher-<tag>`. Do
 To build an installable ZIP locally using the checked-in TOC version, run this from the repository root:
 
 ```sh
-zip -r -X ForeverGearSwitcher-1.5.0.zip ForeverGearSwitcher
+zip -r -X ForeverGearSwitcher-1.5.1.zip ForeverGearSwitcher
 ```

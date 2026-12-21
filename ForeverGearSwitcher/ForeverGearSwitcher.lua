@@ -6,6 +6,10 @@ local statusText = "Ready"
 local lastTarget
 local targetWasEquipped
 local elapsedTime = 0
+local pendingAuto
+local pendingCast
+local automaticAttempt
+local retryElapsed = 0
 local suggestionPopup
 local pendingSuggestion
 local dismissed
@@ -17,6 +21,7 @@ local refreshWindow
 local refreshSetOrder
 local refreshBiomes
 local refreshTargets
+local refreshStatus
 local minimapButton
 local floatingButton
 local menuAnchor
@@ -24,14 +29,26 @@ local setMenu
 local showSetMenu
 local itemCache = {}
 local quickSetButtons = {}
-local directionLabels = { UP = "Up", DOWN = "Down", LEFT = "Left", RIGHT = "Right" }
+local directions = {
+    { key = "UPLEFT", label = "Upper left", point = "TOPLEFT", x = -1, y = 1 },
+    { key = "UP", label = "Up", point = "TOP", x = 0, y = 1 },
+    { key = "UPRIGHT", label = "Upper right", point = "TOPRIGHT", x = 1, y = 1 },
+    { key = "LEFT", label = "Left", point = "LEFT", x = -1, y = 0 },
+    { key = "RIGHT", label = "Right", point = "RIGHT", x = 1, y = 0 },
+    { key = "DOWNLEFT", label = "Lower left", point = "BOTTOMLEFT", x = -1, y = -1 },
+    { key = "DOWN", label = "Down", point = "BOTTOM", x = 0, y = -1 },
+    { key = "DOWNRIGHT", label = "Lower right", point = "BOTTOMRIGHT", x = 1, y = -1 },
+}
+local directionByKey = {}
+for _, direction in ipairs(directions) do directionByKey[direction.key] = direction end
 local displayLabels = { ICONS = "Icons only", NAMES = "Names only", BOTH = "Icons and names" }
 local suggestionLabels = { POPUP = "Popup", GLOW = "Floating button glow", SWITCH = "Switch icon" }
 local modeLabels = { [true] = "Override: suggest", [false] = "Override: auto-equip", ignore = "Override: ignore" }
 local gearTexture = "Interface/PaperDollInfoFrame/UI-GearManager-Button"
-local schemaVersion = 4
+local schemaVersion = 5
 local minimapOffset = 8
 local switchGap = 3
+local retryInterval = 2
 local minButtonSize, maxButtonSize = 24, 96
 local panelColor = { 0.075, 0.095, 0.13 }
 local accentColor = { 0.25, 0.55, 0.7 }
@@ -72,9 +89,7 @@ end
 
 local function setStatus(message)
     statusText = message
-    if window then
-        window.status:SetText(message)
-    end
+    if window and refreshStatus then refreshStatus() end
 end
 
 local function highlight(text)
@@ -331,8 +346,10 @@ end
 
 local function sanitizeMenu(settings)
     settings = type(settings) == "table" and settings or {}
+    local direction = directionByKey[settings.direction] and settings.direction or "DOWN"
     return {
-        direction = directionLabels[settings.direction] and settings.direction or "DOWN",
+        direction = direction,
+        anchor = directionByKey[settings.anchor] and settings.anchor or direction,
         display = displayLabels[settings.display] and settings.display or "ICONS",
         keepOpen = settings.keepOpen == true,
     }
@@ -355,12 +372,19 @@ local function sanitizeRules()
     local biomeSets = type(db.biomeSets) == "table" and db.biomeSets or {}
     db.biomeSets = {}
     for _, biome in ipairs(biomeEntries) do
-        db.biomeSets[biome.key] = validSetName(biomeSets[biome.key])
+        local cells = biomeSets[biome.key]
+        if type(cells) == "table" then
+            local first, second = validSetName(cells[1]), validSetName(cells[2])
+            if first or second then db.biomeSets[biome.key] = { first, second } end
+        end
     end
     local targetSets = type(db.targetSets) == "table" and db.targetSets or {}
     db.targetSets = {}
-    for creature, name in pairs(targetSets) do
-        if validSetName(creature) then db.targetSets[creature] = validSetName(name) end
+    for creature, cells in pairs(targetSets) do
+        if validSetName(creature) and type(cells) == "table" then
+            local first, second = validSetName(cells[1]), validSetName(cells[2])
+            if first or second then db.targetSets[creature] = { first, second } end
+        end
     end
     local modes = type(db.suggestChangesByRule) == "table" and db.suggestChangesByRule or {}
     db.suggestChangesByRule = {}
@@ -467,9 +491,19 @@ local function itemMatch(key, context)
 end
 
 -- Location groups use the whole zone as well as the subzone; terrain biomes use the current area.
-local function getZoneMatch(zone)
+local function assignment(sets, key, spec)
+    return sets[key] and sets[key][spec]
+end
+
+local function setAssignment(sets, key, spec, name)
+    local cells = sets[key] or {}
+    cells[spec] = name
+    sets[key] = (cells[1] or cells[2]) and cells or nil
+end
+
+local function getZoneMatch(zone, spec)
     for _, group in ipairs(locationGroups) do
-        local name = db.biomeSets[group.key]
+        local name = assignment(db.biomeSets, group.key, spec)
         local location = name and groupLocation(zone, group.key)
         if location then
             return { name = name, context = location, biome = group.label }
@@ -478,11 +512,11 @@ local function getZoneMatch(zone)
     return itemMatch("zone", zone)
 end
 
-local function getBiomeMatch(area)
+local function getBiomeMatch(area, spec)
     local biomes = getBiomes(area)
     if biomes then
         for _, biome in ipairs(zoneData.biomes) do
-            local name = biomes[biome.key] and db.biomeSets[biome.key]
+            local name = biomes[biome.key] and assignment(db.biomeSets, biome.key, spec)
             if name then
                 return { name = name, context = area, biome = biome.label }
             end
@@ -493,13 +527,13 @@ end
 
 local function matchRule(key, spec)
     if key == "zone" then
-        return getZoneMatch(GetRealZoneText())
+        return getZoneMatch(GetRealZoneText(), spec)
     elseif key == "biome" then
-        return getBiomeMatch(currentArea(GetRealZoneText()))
+        return getBiomeMatch(currentArea(GetRealZoneText()), spec)
     elseif key == "target" then
         local creature = currentCreature()
         if not creature then return end
-        local name = db.targetSets[creature]
+        local name = assignment(db.targetSets, creature, spec)
         if name then return { name = name, context = creature } end
         return itemMatch("target", creature)
     end
@@ -596,13 +630,13 @@ local function equippedRule(name, match)
         if ruleEnabled(key, spec) then
             if key == "zone" or key == "biome" then
                 for _, biome in ipairs(key == "zone" and locationGroups or zoneData.biomes) do
-                    if db.biomeSets[biome.key] == name then
+                    if assignment(db.biomeSets, biome.key, spec) == name then
                         return ruleByKey[key].label .. ": " .. biome.label
                     end
                 end
             elseif key == "target" then
-                for creature, set in pairs(db.targetSets) do
-                    if set == name then return "Target: " .. creature end
+                for creature in pairs(db.targetSets) do
+                    if assignment(db.targetSets, creature, spec) == name then return "Target: " .. creature end
                 end
             elseif ruleSet(key, spec) == name then
                 return ruleLabel(key, spec)
@@ -621,7 +655,7 @@ local function statusLines(match, reason)
     if not match then
         suggestedLine = "Suggested: none - " .. reason
     elseif equipped == target then
-        suggestedLine = "Suggested: " .. highlight(target) .. " (already equipped)"
+        suggestedLine = "Suggested: " .. highlight(target) .. " - " .. describeRule(match) .. " (already equipped)"
     else
         suggestedLine = "Suggested: " .. highlight(target) .. " - " .. describeRule(match)
         if InCombatLockdown() then
@@ -631,8 +665,21 @@ local function statusLines(match, reason)
     return equippedLine, suggestedLine
 end
 
-local function layoutFlyout(frame, anchor, count, width, height, gap)
-    local direction = anchor.menuSettings.direction
+refreshStatus = function()
+    if not window then return end
+    local equippedLine, suggestedLine = statusLines(getTarget())
+    window.equippedStatus:SetText(equippedLine)
+    window.suggestedStatus:SetText(suggestedLine)
+    window.status:SetText(statusText)
+    local height = window.equippedStatus:GetStringHeight() + window.suggestedStatus:GetStringHeight()
+        + window.status:GetStringHeight() + 16
+    window.panel:ClearAllPoints()
+    window.panel:SetPoint("TOPLEFT", 12, -44 - height)
+    window.panel:SetPoint("BOTTOMRIGHT", -12, 46)
+    window:SetHeight(540 + height)
+end
+
+local function layoutStraightFlyout(frame, anchor, direction, count, width, height, gap)
     local vertical = direction == "UP" or direction == "DOWN"
     local positive = direction == "UP" or direction == "RIGHT"
     local x, y = anchor:GetCenter()
@@ -654,7 +701,55 @@ local function layoutFlyout(frame, anchor, count, width, height, gap)
     else
         frame:SetPoint(positive and "LEFT" or "RIGHT", anchor, positive and "RIGHT" or "LEFT", positive and gap or -gap, 0)
     end
-    return vertical, positive, span
+    return function(index)
+        local line, slot = math.floor((index - 1) / span), (index - 1) % span
+        if (vertical and positive) or (not vertical and not positive) then
+            slot = span - 1 - slot
+        end
+        return (vertical and line or slot) * width, -(vertical and slot or line) * height
+    end
+end
+
+local function layoutFlyout(frame, button, count, width, height, gap)
+    local settings = button.menuSettings
+    local side, flow = directionByKey[settings.anchor], directionByKey[settings.direction]
+    if side == flow and (side.x == 0 or side.y == 0) then
+        return layoutStraightFlyout(frame, button, side.key, count, width, height, gap)
+    end
+
+    -- Place the first tile against the chosen point; the rest extend from that tile.
+    local x, y = button:GetCenter()
+    local scale = button:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local left = side.x * gap - (1 - side.x) * width / 2
+    local bottom = side.y * gap - (1 - side.y) * height / 2
+    local screenX = (x + side.x * button:GetWidth() / 2) * scale + left
+    local screenY = (y + side.y * button:GetHeight() / 2) * scale + bottom
+    local right = UIParent:GetWidth() - screenX - width
+    local above = UIParent:GetHeight() - screenY - height
+    local columns = 1 + math.floor((flow.x > 0 and right or screenX) / width)
+    local rows = 1 + math.floor((flow.y > 0 and above or screenY) / height)
+    local span = math.max(1, math.min(count, flow.x == 0 and count or columns, flow.y == 0 and count or rows))
+    local wrapHorizontally = flow.y ~= 0 and (flow.x == 0 or columns >= rows)
+    local wrapX = wrapHorizontally and (right >= screenX and 1 or -1) or 0
+    local wrapY = not wrapHorizontally and (above >= screenY and 1 or -1) or 0
+
+    local positions = {}
+    local minX, maxX, minY, maxY = 0, 0, 0, 0
+    for index = 1, count do
+        local lane, slot = math.floor((index - 1) / span), (index - 1) % span
+        local dx = (slot * flow.x + lane * wrapX) * width
+        local dy = (slot * flow.y + lane * wrapY) * height
+        positions[index] = { dx, dy }
+        minX, maxX = math.min(minX, dx), math.max(maxX, dx)
+        minY, maxY = math.min(minY, dy), math.max(maxY, dy)
+    end
+    frame:SetSize(maxX - minX + width, maxY - minY + height)
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", button, side.point, left + minX, bottom + maxY + height)
+    return function(index)
+        local position = positions[index]
+        return position[1] - minX, position[2] - maxY
+    end
 end
 
 local function positionSwitch()
@@ -678,7 +773,7 @@ local function clearSuggestion()
     setSuggestionVisual(nil)
 end
 
-local function equipSet(name, label)
+local function equipSet(name, label, automatic)
     if InCombatLockdown() then
         setStatus("Cannot equip a set during combat.")
         return false
@@ -688,13 +783,23 @@ local function equipSet(name, label)
         setStatus("Set not found: " .. name)
         return false
     end
-    if C_EquipmentSet.UseEquipmentSet(id) then
+    local attempt = automatic and { id = id }
+    if attempt then automaticAttempt = attempt end
+    local success = C_EquipmentSet.UseEquipmentSet(id)
+    if attempt then automaticAttempt = nil end
+    if success and not (attempt and attempt.failed) then
         equippedBy = { name = name, label = label }
         setStatus("Equipped: " .. name)
         return true
     end
-    setStatus("Could not equip " .. name .. ". Check your bags.")
+    setStatus("Could not equip " .. name .. ". Check your bags."
+        .. (automatic and " Retrying automatically." or ""))
     return false
+end
+
+local function isCasting()
+    return (type(UnitCastingInfo) == "function" and UnitCastingInfo("player"))
+        or (type(UnitChannelInfo) == "function" and UnitChannelInfo("player"))
 end
 
 local function acceptSuggestion(autoEquip)
@@ -802,6 +907,11 @@ local function applyTarget(match, reason, force)
         tostring(match and match.context or ""),
         tostring(match and match.spec or ""),
     }, "\31")
+    if pendingAuto ~= targetKey then
+        pendingAuto = nil
+        pendingCast = false
+        retryElapsed = 0
+    end
     if not force and targetKey == lastTarget
         and (not pendingSuggestion or pendingSuggestion.zone == GetRealZoneText()) then
         return
@@ -810,22 +920,26 @@ local function applyTarget(match, reason, force)
     lastTarget = targetKey
     targetWasEquipped = false
     if not target then
+        pendingAuto = nil
         clearSuggestion()
         setStatus(reason)
         return
     end
     if inCombat then
+        pendingAuto = nil
         clearSuggestion()
         setStatus("Waiting until combat ends: " .. target)
         return
     end
     if not id then
+        pendingAuto = nil
         clearSuggestion()
         setStatus("Set not found: " .. target)
         return
     end
     local _, _, _, isEquipped = C_EquipmentSet.GetEquipmentSetInfo(id)
     if isEquipped then
+        pendingAuto = nil
         targetWasEquipped = true
         clearSuggestion()
         setStatus("Active: " .. target)
@@ -837,8 +951,21 @@ local function applyTarget(match, reason, force)
     end
     if not suggestChanges or db.autoEquipSets[target] == true then
         clearSuggestion()
-        equipSet(target, describeRule(match))
+        if isCasting() then
+            pendingAuto = targetKey
+            pendingCast = true
+            retryElapsed = 0
+            setStatus("Waiting until casting or channeling ends: " .. target)
+        elseif equipSet(target, describeRule(match), true) then
+            pendingAuto = nil
+            pendingCast = false
+        else
+            pendingAuto = targetKey
+            pendingCast = false
+            retryElapsed = 0
+        end
     else
+        pendingAuto = nil
         showSuggestion(match)
         setStatus("")
     end
@@ -854,6 +981,7 @@ evaluate = function(force)
     rememberLocations(GetRealZoneText(), GetSubZoneText())
     local match, reason = getTarget()
     applyTarget(match, reason, force)
+    if window and window:IsShown() then refreshStatus() end
 end
 
 getSetNames = function()
@@ -969,7 +1097,7 @@ showSetMenu = function(anchor)
     local height = icons and 26 or 22
     local switch = gearButton.switch
     local gap = switch and switch:IsShown() and switch:GetWidth() + 2 * switchGap or 0
-    local vertical, positive, span = layoutFlyout(setMenu, gearButton, count, width, height, gap)
+    local cellPosition = layoutFlyout(setMenu, gearButton, count, width, height, gap)
     local function showButton(index, label, iconFileID, onClick)
         local menuButton = quickSetButtons[index]
         if not menuButton then
@@ -991,14 +1119,10 @@ showSetMenu = function(anchor)
             menuButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
             quickSetButtons[index] = menuButton
         end
-        local line, slot = math.floor((index - 1) / span), (index - 1) % span
-        if (vertical and positive) or (not vertical and not positive) then
-            slot = span - 1 - slot
-        end
+        local x, y = cellPosition(index)
         menuButton:SetSize(width - 2, height - 2)
         menuButton:ClearAllPoints()
-        menuButton:SetPoint("TOPLEFT", 1 + (vertical and line or slot) * width,
-            -1 - (vertical and slot or line) * height)
+        menuButton:SetPoint("TOPLEFT", 1 + x, -1 + y)
         menuButton.itemName = label
         menuButton.icon:ClearAllPoints()
         menuButton.icon:SetPoint(labels and "LEFT" or "CENTER", labels and 4 or 0, 0)
@@ -1158,13 +1282,9 @@ local function createGearButton(onMap)
         button:SetNormalTexture(icon)
         button:SetPushedTexture(icon)
         button:GetPushedTexture():SetVertexColor(0.65, 0.65, 0.65)
-        local outline = button:CreateTexture(nil, "BACKGROUND")
-        outline:SetAllPoints()
-        outline:SetColorTexture(accentColor[1], accentColor[2], accentColor[3], 1)
         for _, texture in ipairs({ button:GetNormalTexture(), button:GetPushedTexture() }) do
             texture:ClearAllPoints()
-            texture:SetPoint("TOPLEFT", 1, -1)
-            texture:SetPoint("BOTTOMRIGHT", -1, 1)
+            texture:SetAllPoints()
         end
         createFloatingIndicators(button)
         button:SetMovable(true)
@@ -1290,13 +1410,13 @@ end
 
 local function refreshRuleRow(row, key, dual)
     local rule = ruleByKey[key]
+    if rule.enabledKey then
+        row.mode:SetText(modeLabels[db.suggestChangesByRule[key]] or "Global behavior")
+        return
+    end
     for spec, cell in ipairs(row.cells) do
         local value = getCellValue(key, spec)
-        if rule.enabledKey then
-            cell:SetText(value and rule.choice or "Off")
-        else
-            cell:SetText(value or "None")
-        end
+        cell:SetText(value or "None")
     end
     if row.shared then
         row.shared:SetShown(dual)
@@ -1333,7 +1453,7 @@ refreshWindow = function()
     for _ in pairs(db.biomeSets) do count = count + 1 end
     for _ in pairs(db.targetSets) do count = count + 1 end
     window.assignments:SetText("Edit assignments (" .. count .. ")")
-    window.status:SetText(statusText)
+    refreshStatus()
     if window:IsShown() and window.quickSetsTab:IsShown() then
         refreshSetOrder(window.quickSetsTab)
     end
@@ -1668,29 +1788,27 @@ local ruleColumns = { 130, 280 }
 local function addRuleCells(row, key)
     local rule = ruleByKey[key]
     row.cells = {}
-    for spec, x in ipairs(ruleColumns) do
+    for spec, x in ipairs(rule.enabledKey and {} or ruleColumns) do
         if rule.shared and spec == 2 then break end
         local cellSpec = spec
         local cell
-        if rule.enabledKey then
-            cell = createDropdown(row, 144, rule.label .. " for " .. specLabels[spec]:lower(), function(menu)
-                menu:CreateRadio(rule.choice, function() return getCellValue(key, cellSpec) end, function()
-                    setCellValue(key, cellSpec, true)
-                    ruleChanged()
-                end)
-                menu:CreateRadio("Off", function() return not getCellValue(key, cellSpec) end, function()
-                    setCellValue(key, cellSpec, false)
-                    ruleChanged()
-                end)
-            end)
-        else
-            cell = createSetDropdown(row, 144, function() return ruleSet(key, cellSpec) end,
-                function(name) setRuleSet(key, cellSpec, name) end)
-        end
+        cell = createSetDropdown(row, 144, function() return ruleSet(key, cellSpec) end,
+            function(name) setRuleSet(key, cellSpec, name) end)
         cell:SetPoint("LEFT", x, 0)
         row.cells[spec] = cell
     end
-    if rule.shared then
+    if rule.enabledKey then
+        row.link = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        row.link:SetSize(250, 24)
+        row.link:SetPoint("LEFT", ruleColumns[1], 0)
+        row.link:SetText("Edit " .. rule.label .. " assignments")
+        row.link:SetScript("OnClick", function()
+            local assignments = window.assignmentsTab
+            selectTab(assignments)
+            selectTab(key == "zone" and assignments.zones or key == "biome" and assignments.biomes
+                or assignments.target)
+        end)
+    elseif rule.shared then
         row.shared = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.shared:SetPoint("LEFT", ruleColumns[2] + 4, 0)
         row.shared:SetText("Same for both specs")
@@ -1837,7 +1955,7 @@ refreshBiomes = function(page, rebuild)
         for _, biome in ipairs(categories) do
             if isHere(biome.key) then
                 firstHere = firstHere or biome.key
-                if db.biomeSets[biome.key] then
+                if assignment(db.biomeSets, biome.key, activeSpec()) then
                     page.selectedBiome = biome.key
                     break
                 end
@@ -1851,7 +1969,7 @@ refreshBiomes = function(page, rebuild)
         local row = page.biomeRows[index] or page.createBiomeRow(index)
         row.key = biome.key
         row.label:SetText(biome.label)
-        local name = db.biomeSets[row.key]
+        local name = assignment(db.biomeSets, row.key, activeSpec())
         row.selected:SetShown(row.key == key)
         row.set:SetText(name or "No set")
         row.set:SetTextColor(name and 0.85 or 0.5, name and 0.9 or 0.5, name and 1 or 0.5)
@@ -1859,7 +1977,13 @@ refreshBiomes = function(page, rebuild)
         if row.key == key then page.heading:SetText(biome.label) end
     end
     page.biomeList.content:SetHeight(#categories * 30)
-    page.setDropdown:SetText(db.biomeSets[key] or "None")
+    for spec, dropdown in ipairs(page.setDropdowns) do
+        dropdown:SetText(assignment(db.biomeSets, key, spec) or "None")
+        dropdown:SetShown(spec == 1 or hasSecondarySpec())
+        page.specEnabled[spec]:SetShown(spec == 1 or hasSecondarySpec())
+        page.specEnabled[spec].label:SetShown(spec == 1 or hasSecondarySpec())
+        page.specEnabled[spec]:SetChecked(db[page.enabledKey][spec])
+    end
     local hasDefaults = terrainKeys[key] == true or zoneData.defaultLocationGroups[key] == true
     page.reset:SetShown(hasDefaults)
     page.reset:SetEnabled(hasDefaults and biomeHasOverrides(key) or false)
@@ -2019,6 +2143,19 @@ local function createGroupEditor(page)
     return function() closeNameEditor(groupName) end
 end
 
+local function createAssignmentSpecControls(page, key, x, top)
+    page.enabledKey = ruleByKey[key].enabledKey
+    page.specEnabled = {}
+    for spec = 1, 2 do
+        local cellSpec = spec
+        local control = checkbox(page, x + (spec - 1) * 185, top, "Enable " .. specLabels[spec]:lower(), function(self)
+            db[page.enabledKey][cellSpec] = self:GetChecked() and true or false
+            ruleChanged()
+        end)
+        page.specEnabled[spec] = control
+    end
+end
+
 local function createLocationTab(frame, groups)
     local page = createTab(frame, groups and "Zones" or "Biomes")
     page.groups = groups
@@ -2031,29 +2168,33 @@ local function createLocationTab(frame, groups)
     divider:SetColorTexture(accentColor[1], accentColor[2], accentColor[3], 0.5)
     page.heading = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     page.heading:SetPoint("TOPLEFT", 224, -10)
-    local setLabel = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    setLabel:SetPoint("TOPLEFT", 224, -42)
-    setLabel:SetText("Equipment set:")
-    page.setDropdown = createSetDropdown(page, 220, function() return db.biomeSets[page.selectedBiome] end,
-        function(name) db.biomeSets[page.selectedBiome] = name end)
-    page.setDropdown:SetPoint("TOPLEFT", 330, -36)
+    page.setDropdowns = {}
+    for spec = 1, 2 do
+        local cellSpec = spec
+        local dropdown = createSetDropdown(page, 175,
+            function() return assignment(db.biomeSets, page.selectedBiome, cellSpec) end,
+            function(name) setAssignment(db.biomeSets, page.selectedBiome, cellSpec, name) end)
+        dropdown:SetPoint("TOPLEFT", 224 + (spec - 1) * 185, -36)
+        page.setDropdowns[spec] = dropdown
+    end
+    createAssignmentSpecControls(page, groups and "zone" or "biome", 224, 62)
     page.hint = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    page.hint:SetPoint("TOPLEFT", 224, -70)
+    page.hint:SetPoint("TOPLEFT", 224, -92)
     page.hint:SetWidth(390)
     page.hint:SetJustifyH("LEFT")
     local searchLabel = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    searchLabel:SetPoint("TOPLEFT", 224, -97)
+    searchLabel:SetPoint("TOPLEFT", 224, -119)
     searchLabel:SetText("Search zones:")
     page.search = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
     page.search:SetSize(270, 24)
-    page.search:SetPoint("TOPLEFT", 310, -90)
+    page.search:SetPoint("TOPLEFT", 310, -112)
     page.search:SetAutoFocus(false)
     page.search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
     page.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     page.search:SetScript("OnTextChanged", function() refreshBiomes(page, true) end)
-    addScrollList(page, 222, 120, 366, 40)
+    addScrollList(page, 222, 142, 366, 40)
     page.empty = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    page.empty:SetPoint("TOPLEFT", 224, -126)
+    page.empty:SetPoint("TOPLEFT", 224, -148)
     page.empty:SetText("No locations match your search.")
     page.reset = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
     page.reset:SetSize(200, 26)
@@ -2082,12 +2223,17 @@ local function createTargetRow(page, creature)
     row.label:SetJustifyH("LEFT")
     row.label:SetWordWrap(false)
     row.label:SetText(creature)
-    row.setDropdown = createSetDropdown(row, 240, function() return db.targetSets[creature] end,
-        function(name) db.targetSets[creature] = name end)
-    row.setDropdown:SetPoint("LEFT", 200, 0)
+    row.setDropdowns = {}
+    for spec = 1, 2 do
+        local cellSpec = spec
+        local dropdown = createSetDropdown(row, 175, function() return assignment(db.targetSets, creature, cellSpec) end,
+            function(name) setAssignment(db.targetSets, creature, cellSpec, name) end)
+        dropdown:SetPoint("LEFT", 190 + (spec - 1) * 185, 0)
+        row.setDropdowns[spec] = dropdown
+    end
     row.current = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.current:SetPoint("LEFT", row.setDropdown, "RIGHT", 12, 0)
-    row.current:SetText("|cff7fff7fcurrent target|r")
+    row.current:SetPoint("RIGHT", row.label, "RIGHT", 0, 0)
+    row.current:SetText("|cff7fff7f*|r")
     page.rows[creature] = row
     return row
 end
@@ -2106,13 +2252,20 @@ refreshTargets = function(page)
     for name in pairs(db.targetSets) do add(name) end
     add(current)
     table.sort(names)
-    page.current:SetText("Current target: " .. (current or "none")
-        .. (ruleEnabled("target", activeSpec()) and "" or "     Target is off for this spec. Enable it on Rules."))
+    page.current:SetText("Current target: " .. (current or "none"))
+    for spec, control in ipairs(page.specEnabled) do
+        control:SetShown(spec == 1 or hasSecondarySpec())
+        control.label:SetShown(spec == 1 or hasSecondarySpec())
+        control:SetChecked(db.targetEnabled[spec])
+    end
     for index, name in ipairs(names) do
         local row = page.rows[name] or createTargetRow(page, name)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 0, -(index - 1) * 30)
-        row.setDropdown:SetText(db.targetSets[name] or "None")
+        for spec, dropdown in ipairs(row.setDropdowns) do
+            dropdown:SetText(assignment(db.targetSets, name, spec) or "None")
+            dropdown:SetShown(spec == 1 or hasSecondarySpec())
+        end
         row.current:SetShown(name == current)
         row:Show()
     end
@@ -2142,18 +2295,67 @@ local function createAssignmentsTab(frame)
     local hint = target:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOPLEFT", 16, -36)
     hint:SetText("Choose a set for each creature type. None checks your quick sets for recognized items instead.")
-    addScrollList(target, 10, 58, 576, 10)
+    createAssignmentSpecControls(target, "target", 200, 58)
+    addScrollList(target, 10, 86, 576, 10)
     target:SetScript("OnShow", refreshTargets)
     page:SetScript("OnShow", function(self) selectTab(self.activePage or self.biomes) end)
     page:SetScript("OnHide", function(self) self.activePage:Hide() end)
     return page
 end
 
+local function createDirectionGrid(page, x, top, title, settings, key, onChange)
+    local buttons = {}
+    local label = page:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetPoint("TOPLEFT", x, -top)
+    label:SetText(title)
+    local function refresh()
+        for value, button in pairs(buttons) do
+            button.selected:SetShown(settings[key] == value)
+        end
+    end
+    for _, direction in ipairs(directions) do
+        local value = direction.key
+        local button = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+        button:SetSize(22, 22)
+        button:SetPoint("TOPLEFT", x + (direction.x + 1) * 24, -top - 16 + (direction.y - 1) * 24)
+        local selected = button:CreateTexture(nil, "OVERLAY")
+        selected:SetPoint("TOPLEFT", 3, -3)
+        selected:SetPoint("BOTTOMRIGHT", -3, 3)
+        selected:SetColorTexture(0.35, 0.75, 1, 0.55)
+        button.selected = selected
+        if key == "direction" then
+            local arrow = button:CreateTexture(nil, "OVERLAY", nil, 1)
+            arrow:SetSize(20, 20)
+            arrow:SetPoint("CENTER")
+            arrow:SetTexture("Interface/ChatFrame/UI-ChatIcon-ScrollUp-Up")
+            arrow:SetRotation(math.atan2(-direction.x, direction.y))
+        end
+        button:SetScript("OnClick", function()
+            settings[key] = value
+            refresh()
+            onChange()
+        end)
+        button:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(title .. ": " .. direction.label)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        buttons[value] = button
+    end
+    refresh()
+    return buttons
+end
+
 local function createMenuOptions(page, top, settings)
     local controls = {}
     local function refreshMenu()
+        if settings == db.floatingMenu and floatingButton.switch:IsShown() then positionSwitch() end
         if setMenu and setMenu:IsShown() and menuAnchor.menuSettings == settings then showSetMenu() end
     end
+    controls.anchor = createDirectionGrid(page, 326, top, "List anchor", settings, "anchor", refreshMenu)
+    controls.direction = createDirectionGrid(page, 477, top, "List flow", settings, "direction", refreshMenu)
+    top = top + 92
     local function option(key, title, values, labels)
         local dropdown = optionDropdown(page, 164, title, settings, key, values, labels, refreshMenu)
         dropdown:SetPoint("TOPLEFT", 446, -top)
@@ -2163,7 +2365,6 @@ local function createMenuOptions(page, top, settings)
         controls[key] = dropdown
         top = top + 30
     end
-    option("direction", "List direction", { "UP", "DOWN", "LEFT", "RIGHT" }, directionLabels)
     option("display", "List contents", { "ICONS", "NAMES", "BOTH" }, displayLabels)
     option("keepOpen", "After equipping", { false, true }, { [false] = "Close list", [true] = "Keep list open" })
     return controls
@@ -2181,14 +2382,14 @@ local function createQuickSetsTab(frame)
         db.showMinimapButton = self:GetChecked() and true or false
         updateGearButton()
     end)
-    frame.minimapMenu = createMenuOptions(page, 42, db.minimapMenu)
-    frame.floatingButton = checkbox(page, 300, 152, "Show floating button", function(self)
+    frame.minimapMenu = createMenuOptions(page, 40, db.minimapMenu)
+    frame.floatingButton = checkbox(page, 300, 198, "Show floating button", function(self)
         db.floatingButton = self:GetChecked() and true or false
         updateGearButton()
         refreshWindow()
     end)
-    frame.floatingMenu = createMenuOptions(page, 186, db.floatingMenu)
-    frame.buttonLocked = checkbox(page, 300, 276, "Lock floating button", function(self)
+    frame.floatingMenu = createMenuOptions(page, 230, db.floatingMenu)
+    frame.buttonLocked = checkbox(page, 300, 382, "Lock floating button", function(self)
         db.buttonLocked = self:GetChecked() and true or false
         updateGearButton()
     end)
@@ -2203,11 +2404,16 @@ createWindow = function()
     frame:SetScript("OnHide", function()
         if pendingSuggestion then evaluate(true) end
     end)
-    local status = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    status:SetPoint("BOTTOMLEFT", 24, 20)
-    status:SetWidth(500)
-    status:SetJustifyH("LEFT")
-    frame.status = status
+    for _, field in ipairs({ "equippedStatus", "suggestedStatus", "status" }) do
+        local text = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        text:SetWidth(590)
+        text:SetJustifyH("LEFT")
+        text:SetWordWrap(true)
+        frame[field] = text
+    end
+    frame.equippedStatus:SetPoint("TOPLEFT", 24, -16)
+    frame.suggestedStatus:SetPoint("TOPLEFT", frame.equippedStatus, "BOTTOMLEFT", 0, -3)
+    frame.status:SetPoint("TOPLEFT", frame.suggestedStatus, "BOTTOMLEFT", 0, -3)
 
     local retry = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     retry:SetSize(90, 24)
@@ -2236,7 +2442,12 @@ events:RegisterEvent("PLAYER_TARGET_CHANGED")
 events:RegisterEvent("EQUIPMENT_SETS_CHANGED")
 events:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
 events:RegisterEvent("PLAYER_TALENT_UPDATE")
-events:SetScript("OnEvent", function(_, event, name)
+events:RegisterEvent("UNIT_SPELLCAST_STOP")
+events:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
+events:RegisterEvent("UNIT_SPELLCAST_FAILED")
+events:RegisterEvent("UNIT_SPELLCAST_CHANNEL_STOP")
+events:RegisterEvent("EQUIPMENT_SWAP_FINISHED")
+events:SetScript("OnEvent", function(_, event, name, setID)
     if event == "ADDON_LOADED" then
         if name ~= addonName then
             return
@@ -2257,10 +2468,20 @@ events:SetScript("OnEvent", function(_, event, name)
         if previousSchema < 3 then
             migrateSharedRulesAndLocations()
         end
-        if previousSchema < schemaVersion then
+        if previousSchema < 4 then
             migrateSplitRulesAndMenus(upgrading)
-            db.schemaVersion = schemaVersion
         end
+        if previousSchema < 5 then
+            for _, field in ipairs({ "biomeSets", "targetSets" }) do
+                local sets = db[field]
+                if type(sets) == "table" then
+                    for key, name in pairs(sets) do
+                        if validSetName(name) then sets[key] = { name, name } end
+                    end
+                end
+            end
+        end
+        if previousSchema < schemaVersion then db.schemaVersion = schemaVersion end
         rebuildBiomeEntries()
         sanitizeRules()
         db.showSetIcons = db.showSetIcons ~= false
@@ -2291,6 +2512,17 @@ events:SetScript("OnEvent", function(_, event, name)
         end
         events:UnregisterEvent("ADDON_LOADED")
     elseif db then
+        if event == "EQUIPMENT_SWAP_FINISHED" then
+            if automaticAttempt and not name and (not setID or setID == automaticAttempt.id) then
+                automaticAttempt.failed = true
+            end
+            return
+        end
+        if event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED"
+            or event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+            if name == "player" and pendingAuto and not isCasting() then evaluate(true) end
+            return
+        end
         if event == "PLAYER_TARGET_CHANGED" then
             local assignments = window and window.assignmentsTab
             if assignments and window:IsShown() and assignments:IsShown() and assignments.target:IsShown() then
@@ -2299,7 +2531,28 @@ events:SetScript("OnEvent", function(_, event, name)
             evaluate(false)
             return
         end
-        if event == "EQUIPMENT_SETS_CHANGED" then
+        if event == "EQUIPMENT_SETS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
+            local ids = C_EquipmentSet.GetEquipmentSetIDs()
+            if ids then
+                local available = {}
+                for _, id in ipairs(ids) do
+                    local setName = C_EquipmentSet.GetEquipmentSetInfo(id)
+                    if setName then available[setName] = true end
+                end
+                for _, cells in pairs(db.ruleSets) do
+                    for spec = 1, 2 do
+                        if cells[spec] and not available[cells[spec]] then cells[spec] = nil end
+                    end
+                end
+                for _, sets in ipairs({ db.biomeSets, db.targetSets }) do
+                    for key, cells in pairs(sets) do
+                        for spec = 1, 2 do
+                            if cells[spec] and not available[cells[spec]] then cells[spec] = nil end
+                        end
+                        if not cells[1] and not cells[2] then sets[key] = nil end
+                    end
+                end
+            end
             itemCache = {}
             if setMenu and setMenu:IsShown() then showSetMenu() end
         end
@@ -2313,8 +2566,9 @@ events:SetScript("OnUpdate", function(_, elapsed)
         return
     end
     elapsedTime = elapsedTime + elapsed
+    if pendingAuto then retryElapsed = retryElapsed + elapsed end
     if elapsedTime >= 0.5 then
         elapsedTime = 0
-        evaluate(false)
+        evaluate(pendingAuto ~= nil and (pendingCast or retryElapsed >= retryInterval) and not isCasting())
     end
 end)

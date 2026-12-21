@@ -1,3 +1,13 @@
+## 1.5.1
+
+- Choose separate equipment sets for each spec in **Biomes**, **Zones** and **Target**. Existing assignments carry over to both specs.
+- Open each assignment page directly from its rule, and enable or disable that rule for each spec on the assignment page.
+- Show equipped and suggested sets and their reasons at the top of settings, including long descriptions.
+- Clear assignments when their equipment set is deleted or renamed.
+- Remove the blue outline from the floating button without changing its menu.
+- Retry automatic gear changes blocked by casting, channeling, or other temporary problems.
+- Choose each quick list's starting side or corner and its flow direction independently.
+
 ## 1.5.0
 
 - Split **Specific biomes** into **Zones** and **Biomes**. Each now has its own priority, spec choices and mode. Existing choices carry over to both, with Zones first.
