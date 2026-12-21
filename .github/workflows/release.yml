@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to release (major.minor.patch). Leave empty to use the TOC version.
+        description: Version to release (major.minor.patch or major.minor.patch-beta.N). Leave empty to use the TOC version.
         required: false
         type: string
       create_tag:
@@ -47,7 +47,7 @@ jobs:
           INPUT_CREATE_TAG: ${{ inputs.create_tag }}
           INPUT_DEPLOY: ${{ inputs.deploy_curseforge }}
         run: |
-          SEMVER='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          SEMVER='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.(0|[1-9][0-9]*))?$'
           TOC_VERSION="$(awk -F': *' '$1 == "## Version" { sub(/\r$/, "", $2); print $2; exit }' ForeverGearSwitcher/ForeverGearSwitcher.toc)"
           MANUAL=false
           CREATE=true
@@ -58,7 +58,7 @@ jobs:
             TAG="${INPUT_VERSION:-$TOC_VERSION}"
           fi
           if [[ ! "$TAG" =~ $SEMVER ]]; then
-            echo "::error::Version '$TAG' is not a major.minor.patch version."
+            echo "::error::Version '$TAG' is not a supported release or beta version."
             exit 1
           fi
 
@@ -171,11 +171,14 @@ jobs:
           fi
 
           ARCHIVE="ForeverGearSwitcher-$TAG.zip"
+          RELEASE_TYPE=release
+          if [[ "$TAG" == *-beta.* ]]; then RELEASE_TYPE=beta; fi
           METADATA="$(jq -cn \
             --arg name "$ARCHIVE" \
+            --arg releaseType "$RELEASE_TYPE" \
             --rawfile changelog CHANGELOG.md \
             --arg versions "$CURSEFORGE_GAME_VERSION_IDS" \
-            '{displayName: $name, releaseType: "release", changelogType: "markdown", changelog: $changelog}
+            '{displayName: $name, releaseType: $releaseType, changelogType: "markdown", changelog: $changelog}
              + (if $versions == "" then {} else {gameVersions: ($versions | split(",") | map(tonumber))} end)')"
 
           RESPONSE="$(curl --fail --silent --show-error --max-time 120 \

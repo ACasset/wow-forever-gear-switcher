@@ -45,7 +45,8 @@ local displayLabels = { ICONS = "Icons only", NAMES = "Names only", BOTH = "Icon
 local suggestionLabels = { POPUP = "Popup", GLOW = "Floating button glow", SWITCH = "Switch icon" }
 local modeLabels = { [true] = "Override: suggest", [false] = "Override: auto-equip", ignore = "Override: ignore" }
 local gearTexture = "Interface/PaperDollInfoFrame/UI-GearManager-Button"
-local schemaVersion = 5
+local schemaVersion = 6
+local layoutLabels = { LEGACY = "Previous layout", ROW = "Row", COLUMN = "Column" }
 local minimapOffset = 8
 local switchGap = 3
 local retryInterval = 2
@@ -350,6 +351,7 @@ local function sanitizeMenu(settings)
     return {
         direction = direction,
         anchor = directionByKey[settings.anchor] and settings.anchor or direction,
+        layout = layoutLabels[settings.layout] and settings.layout or "ROW",
         display = displayLabels[settings.display] and settings.display or "ICONS",
         keepOpen = settings.keepOpen == true,
     }
@@ -713,6 +715,55 @@ end
 local function layoutFlyout(frame, button, count, width, height, gap)
     local settings = button.menuSettings
     local side, flow = directionByKey[settings.anchor], directionByKey[settings.direction]
+    if settings.layout ~= "LEGACY" then
+        local x, y = button:GetCenter()
+        local scale = button:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local cx, cy = x * scale, y * scale
+        local halfW, halfH = button:GetWidth() * scale / 2, button:GetHeight() * scale / 2
+        local sx = side.x ~= 0 and side.x or (cx <= UIParent:GetWidth() / 2 and 1 or -1)
+        local sy = side.y ~= 0 and side.y or (cy <= UIParent:GetHeight() / 2 and 1 or -1)
+        if side.x ~= 0 and (sx > 0 and UIParent:GetWidth() - cx - halfW or cx - halfW) < width + gap then sx = -sx end
+        if side.y ~= 0 and (sy > 0 and UIParent:GetHeight() - cy - halfH or cy - halfH) < height + gap then sy = -sy end
+        local function capacity(dx, dy)
+            local ax, ay = side.x == 0 and 0 or dx, side.y == 0 and 0 or dy
+            local left = ax * gap - (1 - ax) * width / 2
+            local bottom = ay * gap - (1 - ay) * height / 2
+            local startX = cx + ax * halfW + left
+            local startY = cy + ay * halfH + bottom
+            local columns = math.max(1, 1 + math.floor((dx > 0 and UIParent:GetWidth() - startX - width or startX) / width))
+            local rows = math.max(1, 1 + math.floor((dy > 0 and UIParent:GetHeight() - startY - height or startY) / height))
+            return columns, rows, left, bottom, ax, ay
+        end
+        local columns, rows, left, bottom, ax, ay = capacity(sx, sy)
+        if columns * rows < count then
+            for _, candidate in ipairs({ { -sx, sy }, { sx, -sy }, { -sx, -sy } }) do
+                local c, r, l, b, xAnchor, yAnchor = capacity(candidate[1], candidate[2])
+                if c * r > columns * rows then
+                    sx, sy, columns, rows, left, bottom, ax, ay =
+                        candidate[1], candidate[2], c, r, l, b, xAnchor, yAnchor
+                end
+                if columns * rows >= count then break end
+            end
+        end
+        local span = math.min(count, settings.layout == "ROW" and columns or rows)
+        local positions, minX, maxX, minY, maxY = {}, 0, 0, 0, 0
+        for index = 1, count do
+            local slot, lane = (index - 1) % span, math.floor((index - 1) / span)
+            local dx = (settings.layout == "ROW" and slot or lane) * sx * width
+            local dy = (settings.layout == "ROW" and lane or slot) * sy * height
+            positions[index] = { dx, dy }
+            minX, maxX = math.min(minX, dx), math.max(maxX, dx)
+            minY, maxY = math.min(minY, dy), math.max(maxY, dy)
+        end
+        local point = (ay > 0 and "TOP" or ay < 0 and "BOTTOM" or "") ..
+            (ax > 0 and "RIGHT" or ax < 0 and "LEFT" or "")
+        frame:SetSize(maxX - minX + width, maxY - minY + height)
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", button, point, left + minX, bottom + maxY + height)
+        return function(index)
+            return positions[index][1] - minX, positions[index][2] - maxY
+        end
+    end
     if side == flow and (side.x == 0 or side.y == 0) then
         return layoutStraightFlyout(frame, button, side.key, count, width, height, gap)
     end
@@ -1098,10 +1149,44 @@ showSetMenu = function(anchor)
     local switch = gearButton.switch
     local gap = switch and switch:IsShown() and switch:GetWidth() + 2 * switchGap or 0
     local cellPosition = layoutFlyout(setMenu, gearButton, count, width, height, gap)
+    local fullWidth, fullHeight = setMenu:GetWidth(), setMenu:GetHeight()
+    local viewWidth, viewHeight = math.min(fullWidth, UIParent:GetWidth()), math.min(fullHeight, UIParent:GetHeight())
+    local scrolling = fullWidth > viewWidth or fullHeight > viewHeight
+    local parent = setMenu
+    if scrolling then
+        if not setMenu.scroll then
+            local scroll = CreateFrame("ScrollFrame", nil, setMenu)
+            scroll:SetAllPoints(setMenu)
+            scroll:EnableMouseWheel(true)
+            local content = CreateFrame("Frame", nil, scroll)
+            scroll:SetScrollChild(content)
+            scroll.content = content
+            scroll:SetScript("OnMouseWheel", function(self, delta)
+                if IsShiftKeyDown() or self.maxY == 0 then
+                    self:SetHorizontalScroll(math.max(0, math.min(self.maxX, self:GetHorizontalScroll() - delta * self.stepX)))
+                else
+                    self:SetVerticalScroll(math.max(0, math.min(self.maxY, self:GetVerticalScroll() - delta * self.stepY)))
+                end
+            end)
+            setMenu.scroll = scroll
+        end
+        local scroll = setMenu.scroll
+        scroll.content:SetSize(fullWidth, fullHeight)
+        scroll.maxX, scroll.maxY = fullWidth - viewWidth, fullHeight - viewHeight
+        scroll.stepX, scroll.stepY = width, height
+        local firstX, firstY = cellPosition(1)
+        scroll:SetHorizontalScroll(math.max(0, math.min(scroll.maxX, firstX)))
+        scroll:SetVerticalScroll(math.max(0, math.min(scroll.maxY, -firstY)))
+        scroll:Show()
+        setMenu:SetSize(viewWidth, viewHeight)
+        parent = scroll.content
+    elseif setMenu.scroll then
+        setMenu.scroll:Hide()
+    end
     local function showButton(index, label, iconFileID, onClick)
         local menuButton = quickSetButtons[index]
         if not menuButton then
-            menuButton = CreateFrame("Button", nil, setMenu)
+            menuButton = CreateFrame("Button", nil, parent)
             menuButton.background = menuButton:CreateTexture(nil, "BACKGROUND")
             menuButton.background:SetAllPoints()
             menuButton.background:SetColorTexture(0.055, 0.07, 0.1, 0.93)
@@ -1114,11 +1199,15 @@ showSetMenu = function(anchor)
             menuButton:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetText(self.itemName)
+                if setMenu.scroll and setMenu.scroll:IsShown() then
+                    GameTooltip:AddLine("Mouse wheel: scroll. Shift-mouse wheel: scroll sideways.", 1, 1, 1, true)
+                end
                 GameTooltip:Show()
             end)
             menuButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
             quickSetButtons[index] = menuButton
         end
+        menuButton:SetParent(parent)
         local x, y = cellPosition(index)
         menuButton:SetSize(width - 2, height - 2)
         menuButton:ClearAllPoints()
@@ -1439,6 +1528,8 @@ refreshWindow = function()
     window.buttonLocked:SetChecked(db.buttonLocked)
     window.buttonLocked:SetEnabled(db.floatingButton)
     window.buttonLocked.label:SetAlpha(db.floatingButton and 1 or 0.5)
+    window.minimapMenu.setEnabled(db.showMinimapButton)
+    window.floatingMenu.setEnabled(db.floatingButton)
     local dual = hasSecondarySpec()
     window.secondaryHeader:SetShown(dual)
     for index, key in ipairs(db.ruleOrder) do
@@ -1454,8 +1545,8 @@ refreshWindow = function()
     for _ in pairs(db.targetSets) do count = count + 1 end
     window.assignments:SetText("Edit assignments (" .. count .. ")")
     refreshStatus()
-    if window:IsShown() and window.quickSetsTab:IsShown() then
-        refreshSetOrder(window.quickSetsTab)
+    if window:IsShown() and window.setsTab:IsShown() then
+        refreshSetOrder(window.setsTab)
     end
     local assignments = window.assignmentsTab
     if window:IsShown() and assignments:IsShown() then
@@ -1727,9 +1818,11 @@ local function createTab(frame, title)
     page:SetPoint("BOTTOMRIGHT", frame.panel, "BOTTOMRIGHT")
     page:Hide()
     local tab = CreateFrame("Button", nil, frame)
-    tab:SetWidth(188)
+    local width = frame.rows and (title == "Biomes, zones & targets" and 210 or 125) or 188
+    tab:SetWidth(width)
     tab:SetFrameLevel(frame.panel:GetFrameLevel() + 2)
-    tab.panel, tab.x = frame.panel, 10 + #frame.pages * 192
+    local previous = frame.pages[#frame.pages]
+    tab.panel, tab.x = frame.panel, previous and (previous.tab.x + previous.tab:GetWidth() + 4) or 10
     tab.background = tab:CreateTexture(nil, "BACKGROUND")
     tab.background:SetAllPoints()
     tab.edges = {}
@@ -2344,52 +2437,110 @@ local function createDirectionGrid(page, x, top, title, settings, key, onChange)
         buttons[value] = button
     end
     refresh()
-    return buttons
+    return buttons, label
 end
 
-local function createMenuOptions(page, top, settings)
+local function createMenuOptions(page, x, top, settings)
     local controls = {}
+    local preview = CreateFrame("Frame", nil, page)
+    preview:SetSize(250, 110)
+    preview:SetPoint("TOPLEFT", x, -top - 225)
+    local previewLabel = preview:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    previewLabel:SetPoint("TOPLEFT")
+    previewLabel:SetText("Example (screen space changes wrapping)")
+    local origin = preview:CreateTexture(nil, "ARTWORK")
+    origin:SetSize(16, 16)
+    origin:SetPoint("CENTER", 0, -8)
+    origin:SetColorTexture(0.25, 0.55, 0.7, 1)
+    local tiles = {}
+    for index = 1, 6 do
+        local tile = preview:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        tile:SetText(tostring(index))
+        tiles[index] = tile
+    end
+    local function refreshPreview()
+        local side, flow = directionByKey[settings.anchor], directionByKey[settings.direction]
+        local sx, sy = side.x == 0 and 1 or side.x, side.y == 0 and 1 or side.y
+        for index, tile in ipairs(tiles) do
+            tile:SetShown(settings.layout ~= "LEGACY" or index <= 3)
+            local slot, lane = (index - 1) % 3, math.floor((index - 1) / 3)
+            local dx, dy
+            if settings.layout == "LEGACY" then
+                dx, dy = (index - 1) * flow.x * 17, (index - 1) * flow.y * 13
+            else
+                dx = (settings.layout == "ROW" and slot or lane) * sx * 17
+                dy = (settings.layout == "ROW" and lane or slot) * sy * 13
+            end
+            tile:ClearAllPoints()
+            tile:SetPoint("CENTER", origin, "CENTER", side.x * 16 + dx, side.y * 14 + dy)
+        end
+    end
     local function refreshMenu()
+        local legacy = settings.layout == "LEGACY"
+        controls.flowLabel:SetShown(legacy)
+        for _, button in pairs(controls.direction) do button:SetShown(legacy) end
+        refreshPreview()
         if settings == db.floatingMenu and floatingButton.switch:IsShown() then positionSwitch() end
         if setMenu and setMenu:IsShown() and menuAnchor.menuSettings == settings then showSetMenu() end
     end
-    controls.anchor = createDirectionGrid(page, 326, top, "List anchor", settings, "anchor", refreshMenu)
-    controls.direction = createDirectionGrid(page, 477, top, "List flow", settings, "direction", refreshMenu)
+    controls.anchor, controls.anchorLabel = createDirectionGrid(page, x, top, "List anchor", settings, "anchor", refreshMenu)
+    controls.direction, controls.flowLabel = createDirectionGrid(page, x + 120, top, "Previous flow", settings, "direction", refreshMenu)
     top = top + 92
     local function option(key, title, values, labels)
-        local dropdown = optionDropdown(page, 164, title, settings, key, values, labels, refreshMenu)
-        dropdown:SetPoint("TOPLEFT", 446, -top)
+        local dropdown = optionDropdown(page, 150, title, settings, key, values, labels, refreshMenu)
+        dropdown:SetPoint("TOPLEFT", x + 120, -top)
         local label = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         label:SetPoint("LEFT", dropdown, "LEFT", -120, 0)
         label:SetText(title .. ":")
         controls[key] = dropdown
+        controls[key .. "Label"] = label
         top = top + 30
     end
+    option("layout", "List layout", { "ROW", "COLUMN", "LEGACY" }, layoutLabels)
     option("display", "List contents", { "ICONS", "NAMES", "BOTH" }, displayLabels)
     option("keepOpen", "After equipping", { false, true }, { [false] = "Close list", [true] = "Keep list open" })
+    controls.setEnabled = function(enabled)
+        for _, grid in ipairs({ controls.anchor, controls.direction }) do
+            for _, button in pairs(grid) do button:SetEnabled(enabled); button:SetAlpha(enabled and 1 or 0.5) end
+        end
+        for _, key in ipairs({ "layout", "display", "keepOpen" }) do
+            controls[key]:SetEnabled(enabled)
+            controls[key .. "Label"]:SetAlpha(enabled and 1 or 0.5)
+        end
+        controls.flowLabel:SetAlpha(enabled and 1 or 0.5)
+        controls.anchorLabel:SetAlpha(enabled and 1 or 0.5)
+        preview:SetAlpha(enabled and 1 or 0.5)
+    end
+    refreshMenu()
     return controls
 end
 
-local function createQuickSetsTab(frame)
-    local page = createTab(frame, "Quick sets")
+local function createSetsTab(frame)
+    local page = createTab(frame, "Sets")
     local hint = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOPLEFT", 14, -10)
     hint:SetText("Check sets to auto-equip without asking.\nDrag names to the insertion line to reorder.")
     hint:SetJustifyH("LEFT")
-    addScrollList(page, 10, 46, 254)
+    addScrollList(page, 10, 46, 570)
     page:SetScript("OnShow", refreshSetOrder)
-    frame.minimapButton = checkbox(page, 300, 8, "Show minimap button", function(self)
+    return page
+end
+
+local function createButtonsTab(frame)
+    local page = createTab(frame, "Buttons")
+    frame.minimapButton = checkbox(page, 10, 8, "Show minimap button", function(self)
         db.showMinimapButton = self:GetChecked() and true or false
         updateGearButton()
+        refreshWindow()
     end)
-    frame.minimapMenu = createMenuOptions(page, 40, db.minimapMenu)
-    frame.floatingButton = checkbox(page, 300, 198, "Show floating button", function(self)
+    frame.minimapMenu = createMenuOptions(page, 12, 40, db.minimapMenu)
+    frame.floatingButton = checkbox(page, 325, 8, "Show floating button", function(self)
         db.floatingButton = self:GetChecked() and true or false
         updateGearButton()
         refreshWindow()
     end)
-    frame.floatingMenu = createMenuOptions(page, 230, db.floatingMenu)
-    frame.buttonLocked = checkbox(page, 300, 382, "Lock floating button", function(self)
+    frame.floatingMenu = createMenuOptions(page, 327, 40, db.floatingMenu)
+    frame.buttonLocked = checkbox(page, 327, 225, "Lock floating button", function(self)
         db.buttonLocked = self:GetChecked() and true or false
         updateGearButton()
     end)
@@ -2400,7 +2551,8 @@ createWindow = function()
     local frame = createPanel()
     frame.rulesTab = createRulesTab(frame)
     frame.assignmentsTab = createAssignmentsTab(frame)
-    frame.quickSetsTab = createQuickSetsTab(frame)
+    frame.buttonsTab = createButtonsTab(frame)
+    frame.setsTab = createSetsTab(frame)
     frame:SetScript("OnHide", function()
         if pendingSuggestion then evaluate(true) end
     end)
@@ -2479,6 +2631,12 @@ events:SetScript("OnEvent", function(_, event, name, setID)
                         if validSetName(name) then sets[key] = { name, name } end
                     end
                 end
+            end
+        end
+        if previousSchema < 6 and upgrading then
+            for _, key in ipairs({ "minimapMenu", "floatingMenu" }) do
+                if type(db[key]) ~= "table" then db[key] = {} end
+                db[key].layout = "LEGACY"
             end
         end
         if previousSchema < schemaVersion then db.schemaVersion = schemaVersion end

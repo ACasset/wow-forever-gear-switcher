@@ -23,11 +23,11 @@ Equipment cannot be switched during combat. The addon applies the currently matc
 
 ## Quick gear button
 
-Use **Show minimap button** and **Show floating button** on **Quick sets** to show either, both, or neither. You can always reopen settings with `/fgs`. Drag the round button around the minimap. Middle-click the square floating button or use **Lock floating button** to unlock it, then drag its body to move it or its lower-right grip to resize it. Visibility, positions, and size are saved per character.
+Use **Show minimap button** and **Show floating button** on **Buttons** to show either, both, or neither. You can always reopen settings with `/fgs`. Drag the round button around the minimap. Middle-click the square floating button or use **Lock floating button** to unlock it, then drag its body to move it or its lower-right grip to resize it. Visibility, positions, and size are saved per character. A hidden button's settings are disabled until it is shown again.
 
-Left-click either button to toggle its quick list. On **Quick sets**, use **List anchor** to choose the side or corner where the first set appears, and **List flow** to choose the direction the remaining sets extend. Each button has its own grids, **List contents** (icons, names, or both), and **After equipping** (close the list or keep it open). The list can flip or wrap near screen edges. **Show set icons in set menus** on **Rules** controls the set dropdowns separately.
+Left-click either button to toggle its quick list. On **Buttons**, choose a **List anchor** and a **Row** or **Column** layout for each button. The example shows how the list grows away from the anchor; available screen space determines wrapping. Lists can flip near screen edges, and oversized lists can be scrolled with the mouse wheel (hold Shift to scroll sideways). Existing characters keep **Previous layout**, including their flow direction, until they choose a new layout. Each button also has its own **List contents** and **After equipping** options. **Show set icons in set menus** on **Rules** controls the set dropdowns separately.
 
-Click a set to equip it. Manual selection is unavailable in combat and is not queued. Drag sets to the insertion line on **Quick sets** to reorder them. This also changes which set wins for matching items, but doesn't reorder Blizzard's Equipment Manager.
+Click a set to equip it. Manual selection is unavailable in combat and is not queued. Drag sets to the insertion line on **Sets** to reorder them. This also changes which set wins for matching items, but doesn't reorder Blizzard's Equipment Manager.
 
 ## Biomes, zones & targets
 
@@ -43,7 +43,7 @@ Names must match the client's zone text. The guide uses English names; the picke
 
 ## Suggestions
 
-**Suggest set changes** sets the default behavior. Each rule can use **Global behavior**, **Override: suggest**, **Override: auto-equip**, or **Override: ignore**. Ignoring a rule skips it without clearing its settings. A checked set on **Quick sets** skips prompts across all eligible rules.
+**Suggest set changes** sets the default behavior. Each rule can use **Global behavior**, **Override: suggest**, **Override: auto-equip**, or **Override: ignore**. Ignoring a rule skips it without clearing its settings. A checked set on **Sets** skips prompts across all eligible rules.
 
 Choose a **Suggestion method** on **Rules**. The default **Popup** explains the match. **Floating button glow** lights up the square button; **Switch icon** shows a separate button at the floating list's anchor. If the floating button is hidden, the popup is used instead.
 
@@ -59,7 +59,7 @@ Run `lua5.1 tests/gear_switcher.lua` from the repository root to exercise the ad
 
 ## Releases
 
-The **Release addon** workflow runs automatically when `main` is updated, including after a pull request merges. For a new release, update `## Version` in `ForeverGearSwitcher/ForeverGearSwitcher.toc` and add a matching `## <version>` heading with release notes in `CHANGELOG.md`. The workflow creates the version tag if needed, packages that tag, and publishes it to CurseForge if configured. If the tag already points to a different commit, the workflow packages the existing tag without republishing it.
+The **Release addon** workflow runs automatically when `main` is updated, including after a pull request merges. For a new release, update `## Version` in `ForeverGearSwitcher/ForeverGearSwitcher.toc` and add a matching `## <version>` heading with release notes in `CHANGELOG.md`. Use `major.minor.patch-beta.N` for a beta; the workflow marks its CurseForge upload as beta. The workflow creates the version tag if needed, packages that tag, and publishes it to CurseForge if configured. If the tag already points to a different commit, the workflow packages the existing tag without republishing it.
 
 You can still push a tag manually to build a GitHub artifact without publishing to CurseForge:
 
@@ -74,7 +74,7 @@ Download `ForeverGearSwitcher-<tag>` from the workflow run's artifacts. Its ZIP 
 
 To start a release manually, open **Actions → Release addon → Run workflow**, then choose a branch or tag and fill in these inputs:
 
-- **version**: A `major.minor.patch` version. Leave it empty to use the TOC version from the selected ref.
+- **version**: A `major.minor.patch` or `major.minor.patch-beta.N` version. Leave it empty to use the TOC version from the selected ref.
 - **create_tag** (on by default): Creates the version tag at the selected commit. The version must match that commit's TOC. The run fails if the tag already exists at another commit. If the tag already exists at the selected commit, the run continues without changing it. When this option is off, the run packages the existing tag instead and fails if the tag is missing.
 - **deploy_curseforge** (off by default): Uploads the package to CurseForge. If CurseForge publishing is not configured, the run fails.
 

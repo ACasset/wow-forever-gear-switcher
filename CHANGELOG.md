@@ -2,6 +2,13 @@
 
 - New versions can be published automatically to CurseForge with the full changelog included.
 
+## 1.6.0-beta.1
+
+- Choose a row or column quick-list layout with an example, automatic wrapping and edge handling. Existing characters keep their previous layout until they choose a new one.
+- Find button controls on the new **Buttons** tab. Settings for hidden buttons are disabled, and the floating button's lock is alongside its other controls.
+- Reorder sets and manage per-set auto-equip on the separate **Sets** tab.
+- Scroll quick lists that are too large for the screen; hold Shift to scroll sideways.
+
 ## 1.5.1
 
 - Choose separate equipment sets for each spec in **Biomes**, **Zones** and **Target**. Existing assignments carry over to both specs.

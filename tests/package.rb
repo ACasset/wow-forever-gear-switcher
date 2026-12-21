@@ -93,6 +93,29 @@ class PackageTest < Minitest::Test
     end
   end
 
+  def test_beta_tag_is_accepted_and_published_as_beta
+    Dir.mktmpdir do |dir|
+      repo, _, sha = release_repo(dir, version: "2.3.4-beta.1")
+      output = File.join(dir, "output")
+      command(repo, "bash", "-eo", "pipefail", "-c", @tag,
+              env: { "GITHUB_SHA" => sha, "GITHUB_OUTPUT" => output })
+      assert_equal ["tag=2.3.4-beta.1", "publish=true"], File.readlines(output, chomp: true)
+
+      File.write(File.join(repo, "CHANGELOG.md"), "## 2.3.4-beta.1\n\n- Beta notes\n")
+      curl = File.join(dir, "curl")
+      File.write(curl, "#!/bin/bash\nprintf '%s\\0' \"$@\" > request\nprintf '%s\\n' '{\"id\":42}'\n")
+      File.chmod(0o755, curl)
+      env = { "TAG" => "2.3.4-beta.1", "PATH" => "#{dir}:#{ENV.fetch("PATH")}",
+              "CURSEFORGE_PROJECT_ID" => "123", "CURSEFORGE_API_TOKEN" => "test-only" }
+      command(repo, "bash", "-eo", "pipefail", "-c", @stage, env: env)
+      command(repo, "bash", "-eo", "pipefail", "-c", @zip, env: env)
+      command(repo, "bash", "-eo", "pipefail", "-c", @deploy, env: env)
+      args = File.binread(File.join(repo, "request")).split("\0")
+      metadata = JSON.parse(args.find { |arg| arg.start_with?("metadata=") }.delete_prefix("metadata="))
+      assert_equal "beta", metadata.fetch("releaseType")
+    end
+  end
+
   def test_curseforge_upload_uses_installable_zip_and_full_changelog
     Dir.mktmpdir do |dir|
       FileUtils.cp_r(File.join(ROOT, "ForeverGearSwitcher"), dir)
@@ -119,6 +142,7 @@ class PackageTest < Minitest::Test
       metadata = JSON.parse(args.find { |arg| arg.start_with?("metadata=") }.delete_prefix("metadata="))
       assert_equal "ForeverGearSwitcher-2.3.4.zip", metadata.fetch("displayName")
       assert_equal changelog, metadata.fetch("changelog")
+      assert_equal "release", metadata.fetch("releaseType")
       assert_equal [4, 5], metadata.fetch("gameVersions")
       entries = command(dir, "unzip", "-Z1", "ForeverGearSwitcher-2.3.4.zip").lines.map(&:strip)
       assert_includes entries, "ForeverGearSwitcher/ForeverGearSwitcher.toc"
@@ -150,7 +174,7 @@ class PackageTest < Minitest::Test
 
   private
 
-  def release_repo(dir)
+  def release_repo(dir, version: "2.3.4")
     origin = File.join(dir, "origin")
     repo = File.join(dir, "repo")
     FileUtils.mkdir_p(repo)
@@ -160,7 +184,7 @@ class PackageTest < Minitest::Test
     command(repo, "git", "config", "user.name", "Test")
     command(repo, "git", "config", "user.email", "test@example.invalid")
     FileUtils.cp_r(File.join(ROOT, "ForeverGearSwitcher"), repo)
-    File.write(File.join(repo, "ForeverGearSwitcher/ForeverGearSwitcher.toc"), "## Version: 2.3.4\n")
+    File.write(File.join(repo, "ForeverGearSwitcher/ForeverGearSwitcher.toc"), "## Version: #{version}\n")
     command(repo, "git", "add", ".")
     command(repo, "git", "commit", "--no-gpg-sign", "-qm", "Release")
     [repo, origin, command(repo, "git", "rev-parse", "HEAD").strip]

@@ -5,7 +5,7 @@ local function noop() end
 for method in ([[
     SetFrameStrata SetFrameLevel SetClampedToScreen SetBackdropColor SetBackdropBorderColor
     SetHighlightTexture SetAllPoints SetTextColor SetJustifyH SetVertexColor SetBlendMode SetRotation
-    SetColorTexture SetAlpha SetMovable SetUserPlaced SetScrollChild SetVerticalScroll EnableMouse RegisterForDrag
+    SetColorTexture SetAlpha SetMovable SetUserPlaced SetScrollChild EnableMouse EnableMouseWheel RegisterForDrag
     RegisterForClicks StartMoving StopMovingOrSizing SetAutoFocus SetMaxLetters ClearFocus SetFocus
 ]]):gmatch("%S+") do
     widget[method] = noop
@@ -48,6 +48,10 @@ end
 function widget:SetChecked(value) self.checked = value end
 function widget:GetChecked() return self.checked end
 function widget:SetEnabled(value) self.enabled = value end
+function widget:SetVerticalScroll(value) self.verticalScroll = value end
+function widget:GetVerticalScroll() return self.verticalScroll or 0 end
+function widget:SetHorizontalScroll(value) self.horizontalScroll = value end
+function widget:GetHorizontalScroll() return self.horizontalScroll or 0 end
 function widget:SetTexture(value) self.texture = value end
 function widget:SetBackdrop(value) self.backdrop = value end
 function widget:SetText(value) self.text = value end
@@ -89,6 +93,7 @@ function widget:GetHeight() return self.h or 370 end
 function widget:GetWidth() return self.w end
 function widget:IsMouseOver() return self.hovered end
 function widget:click(value)
+    if self.enabled == false then return end
     if type(value) == "boolean" then self:SetChecked(value) end
     self:fire("OnClick", value)
 end
@@ -199,7 +204,7 @@ assert(db.biomeOverrides["Old Zone"].forest and db.biomeOverrides["Old Zone"].wa
 assert(db.biomeOverrides["Elwynn Forest"].forest and db.biomeOverrides["Elwynn Forest"].wasteland)
 assert(not db.zoneName and not db.forestZones and not db.wastelandZones)
 assert(not db.default and db.suggestChangesByRule.default == nil)
-assert(table.concat(db.ruleOrder, ",") == "zone,biome,swimming,mounted,target" and db.schemaVersion == 5)
+assert(table.concat(db.ruleOrder, ",") == "zone,biome,swimming,mounted,target" and db.schemaVersion == 6)
 assert(db.biomeSets.custom[1] == "Travel" and not db.zone and db.zoneEnabled[1] and db.zoneEnabled[2])
 assert(not next(db.ruleSets.swimming) and not next(db.ruleSets.fallback))
 events:fire("OnUpdate", 0.5)
@@ -229,8 +234,8 @@ assert(settings.rows.zone.label.text:find("Zones") and settings.rows.biome.label
 assert(settings.rows.zone.link and settings.rows.biome.link and settings.rows.target.link)
 assert(not settings.rows.zone.cells[1] and settings.fallbackRow.label.text == "Default gear")
 assert(settings.assignments.text == "Edit assignments (1)")
-settings.quickSetsTab.tab:click()
-checkTab(settings, settings.quickSetsTab)
+settings.buttonsTab.tab:click()
+checkTab(settings, settings.buttonsTab)
 gear:click("LeftButton")
 local quick = find("itemName", "Dunes")
 assert(quick.parent.backdrop.edgeFile and quick.parent.backdrop.edgeSize == 1)
@@ -400,7 +405,7 @@ assert(equipped == 1 and not db.biomeSets.desert)
 biomeRow("forest"):click()
 zoneRow("Tanaris").check:click(true)
 assert(equipped == 1)
-local order = settings.quickSetsTab
+local order = settings.setsTab
 order.tab:click()
 checkTab(settings, order)
 order.scroll.hovered = true
@@ -425,7 +430,8 @@ assert(db.buttonSize == 56 and ForeverGearSwitcherFloatingButton:GetWidth() == 5
 local fresh = {}
 loadAddon(fresh)
 assert(ForeverGearSwitcherButton.parent == Minimap and not next(fresh.biomeOverrides) and not fresh.minimapMenu.keepOpen)
-assert(fresh.schemaVersion == 5 and table.concat(fresh.ruleOrder, ",") == "swimming,mounted,zone,biome,target")
+assert(fresh.schemaVersion == 6 and table.concat(fresh.ruleOrder, ",") == "swimming,mounted,zone,biome,target")
+assert(fresh.minimapMenu.layout == "ROW" and fresh.floatingMenu.layout == "ROW")
 assert(fresh.zoneEnabled[1] and fresh.biomeEnabled[2] and fresh.targetEnabled[1] and not next(fresh.biomeSets))
 assert(not next(fresh.customBiomes) and ForeverGearSwitcherButton:IsShown() and not ForeverGearSwitcherFloatingButton:IsShown())
 
@@ -644,7 +650,7 @@ events:fire("OnUpdate", 0.5)
 assert(equipped == 1 and suggestions.suggestChanges and suggestions.suggestChangesByRule.mounted)
 ForeverGearSwitcherButton:click("RightButton")
 settings = ForeverGearSwitcherWindow
-order = settings.quickSetsTab
+order = settings.setsTab
 order.tab:click()
 order.scroll.hovered = true
 drag(order.rows[1], order.rows[3], false, order.dropMarker)
@@ -769,7 +775,7 @@ choices["Switch icon"]()
 find("text", "Retry"):click()
 local switch = gear.switch
 for _, flow in ipairs({ { "UP", "TOP" }, { "DOWN", "BOTTOM" }, { "LEFT", "LEFT" }, { "RIGHT", "RIGHT" } }) do
-    settings.quickSetsTab.tab:click()
+    settings.buttonsTab.tab:click()
     settings.floatingMenu.anchor[flow[1]]:click()
     settings.floatingMenu.direction[flow[1]]:click()
     settings:Hide()
@@ -792,7 +798,7 @@ mounted = false
 events:fire("OnUpdate", 0.5)
 assert(switch:IsShown())
 gear:click("RightButton")
-settings.quickSetsTab.tab:click()
+settings.buttonsTab.tab:click()
 settings.floatingButton:click(false)
 settings:Hide()
 assert(popup:IsShown() and popup.message.text:find("Forest") and not switch:IsShown())
@@ -1159,7 +1165,7 @@ do
     local minimap, floating = ForeverGearSwitcherButton, ForeverGearSwitcherFloatingButton
     minimap:click("RightButton")
     settings = ForeverGearSwitcherWindow
-    settings.quickSetsTab.tab:click()
+    settings.buttonsTab.tab:click()
     local mapOptions, floatingOptions = settings.minimapMenu, settings.floatingMenu
     mapOptions.anchor.UP:click()
     minimap:click("LeftButton")
@@ -1190,6 +1196,82 @@ do
     loadAddon(menus)
     assert(menus.minimapMenu.anchor == "UP" and menus.minimapMenu.direction == "LEFT")
     assert(menus.floatingMenu.anchor == "DOWNLEFT" and menus.floatingMenu.direction == "DOWNRIGHT")
+    assert(menus.minimapMenu.layout == "LEGACY" and menus.floatingMenu.layout == "LEGACY")
+end
+
+do
+    local profile = { schemaVersion = 5, floatingButton = true, showMinimapButton = false,
+        floatingMenu = { anchor = "UPRIGHT", direction = "DOWNLEFT" } }
+    loadAddon(profile)
+    local floating = ForeverGearSwitcherFloatingButton
+    floating:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    settings.buttonsTab.tab:click()
+    local options = settings.floatingMenu
+    assert(options.layout.text == "Previous layout" and not settings.minimapMenu.anchor.UP.enabled)
+    settings.minimapMenu.anchor.UP:click()
+    assert(profile.minimapMenu.anchor == "DOWN")
+    options.layout:click()
+    choices.Row()
+    assert(profile.floatingMenu.layout == "ROW" and not options.direction.UP:IsShown())
+    floating:click("LeftButton")
+    local first, second, third = find("itemName", "Dunes"), find("itemName", "Forest"), find("itemName", "PvP")
+    local menu = first.parent
+    assert(menu.point[3] == "TOPRIGHT" and second.point[2] > first.point[2] and second.point[3] == first.point[3])
+    options.layout:click()
+    choices.Column()
+    assert(second.point[2] == first.point[2] and second.point[3] > first.point[3])
+    options.layout:click()
+    choices.Row()
+    for _, anchor in ipairs({
+        { "UPLEFT", "TOPLEFT" }, { "UP", "TOP" }, { "UPRIGHT", "TOPRIGHT" },
+        { "LEFT", "LEFT" }, { "RIGHT", "RIGHT" },
+        { "DOWNLEFT", "BOTTOMLEFT" }, { "DOWN", "BOTTOM" }, { "DOWNRIGHT", "BOTTOMRIGHT" },
+    }) do
+        options.anchor[anchor[1]]:click()
+        assert(menu.point[3] == anchor[2])
+        assert(first.point[2] ~= second.point[2] or first.point[3] ~= second.point[3])
+    end
+    options.anchor.UPRIGHT:click()
+    floating.x, floating.y = 1145, 400
+    options.display:click()
+    choices["Icons only"]()
+    assert(second.point[2] == first.point[2] and second.point[3] > first.point[3])
+    floating.x = 1190
+    options.display:click()
+    choices["Icons only"]()
+    assert(menu.point[3] == "TOPLEFT")
+    settings.floatingButton:click(false)
+    assert(not options.anchor.UP.enabled and not options.layout.enabled and not settings.buttonLocked.enabled)
+    options.anchor.DOWN:click()
+    assert(profile.floatingMenu.anchor == "UPRIGHT")
+    settings.floatingButton:click(true)
+    assert(options.anchor.UP.enabled and options.layout.enabled and settings.buttonLocked.enabled)
+    loadAddon(profile)
+    assert(profile.floatingMenu.layout == "ROW" and profile.floatingMenu.anchor == "UPRIGHT")
+
+    floating = ForeverGearSwitcherFloatingButton
+    floating.x, floating.y = 50, 30
+    UIParent:SetSize(100, 60)
+    floating:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    settings.buttonsTab.tab:click()
+    settings.floatingMenu.display:click()
+    choices["Names only"]()
+    floating:click("LeftButton")
+    first = find("itemName", "Dunes")
+    menu = first.parent.parent.parent
+    assert(menu.scroll:IsShown() and menu:GetWidth() <= 100 and menu:GetHeight() <= 60)
+    assert(menu.scroll.maxX > 0 and menu.scroll.maxY > 0)
+    local initialVertical = menu.scroll:GetVerticalScroll()
+    menu.scroll:fire("OnMouseWheel", initialVertical > 0 and 1 or -1)
+    assert(menu.scroll:GetVerticalScroll() ~= initialVertical)
+    shift = true
+    local initialHorizontal = menu.scroll:GetHorizontalScroll()
+    menu.scroll:fire("OnMouseWheel", initialHorizontal > 0 and 1 or -1)
+    shift = false
+    assert(menu.scroll:GetHorizontalScroll() ~= initialHorizontal)
+    UIParent:SetSize(1200, 800)
 end
 
 print("Gear switcher scenarios passed")

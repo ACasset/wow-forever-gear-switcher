@@ -18,7 +18,7 @@ For manual installation, extract the `ForeverGearSwitcher` folder into your WoW 
 - Get suggestions in a popup, as a bright glow, or as a switch icon beside the floating button
 - Skip ignored rules and dismissed suggestions, falling back to your spec's **Default gear** when nothing else matches
 - See equipped and suggested sets and their reasons at the top of settings or by hovering over either button
-- Choose where each quick list starts, which direction it grows, what it shows, and whether it stays open
+- Choose where each quick list starts, its row or column layout, what it shows, and whether it stays open
 - Show or hide the round minimap button and square floating button independently, and move or resize the unlocked floating button
 - Find sets containing items suited to the current zone, biome or target
 - Recognize battleground insignias in Alterac Valley, Arathi Basin, Darkspear Islands, and Warsong Gulch
@@ -40,7 +40,7 @@ The addon leaves your current gear unchanged if no rule matches and does not aut
 
 ## Suggestions
 
-Enable **Suggest set changes** to confirm gear changes by default. Each rule offers **Global behavior**, **Override: suggest**, **Override: auto-equip**, or **Override: ignore**. Ignore skips the rule without removing your choices. Checked sets on **Quick sets** skip confirmation.
+Enable **Suggest set changes** to confirm gear changes by default. Each rule offers **Global behavior**, **Override: suggest**, **Override: auto-equip**, or **Override: ignore**. Ignore skips the rule without removing your choices. Checked sets on **Sets** skip confirmation.
 
 Choose **Popup**, **Floating button glow**, or **Switch icon** on **Rules**. The switch icon appears at the floating list's anchor. If the floating button is hidden, suggestions use a popup. All three methods hide during combat and while settings are open.
 
@@ -58,9 +58,9 @@ Choose a set for each available spec. Each rule tries your assigned sets first, 
 
 ## Quick Gear Button
 
-Choose which gear buttons to show on **Quick sets**. Drag the minimap button around the map, or middle-click the floating button to unlock it, then drag to move it or use its lower-right grip to resize it. Left-click either button to see your sets or right-click to open settings. Hold Ctrl for these shortcuts while the button glows. You can still use `/fgs` if both buttons are hidden.
+Choose which gear buttons to show on **Buttons**. Drag the minimap button around the map, or middle-click the floating button to unlock it, then drag to move it or use its lower-right grip to resize it. Left-click either button to see your sets or right-click to open settings. Hold Ctrl for these shortcuts while the button glows. You can still use `/fgs` if both buttons are hidden. Hidden buttons' settings remain saved but are disabled.
 
-Each button has a **List anchor** grid for choosing the starting side or corner and a **List flow** grid for choosing where the remaining sets extend.
+Each button has a **List anchor** grid and a choice of **Row** or **Column** layout, with an example. The list can flip and wrap near screen edges; use the mouse wheel to scroll oversized lists, or hold Shift to scroll sideways. Existing characters keep their previous layout and flow until they choose a new layout. Reorder sets or choose which ones skip confirmation on **Sets**.
 
 ## Combat
 
