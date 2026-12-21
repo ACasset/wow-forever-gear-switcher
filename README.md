@@ -25,7 +25,7 @@ Equipment cannot be switched during combat. The addon applies the currently matc
 
 Use **Show minimap button** and **Show floating button** on **Quick sets** to show either, both, or neither. You can always reopen settings with `/fgs`. Drag the round button around the minimap. Middle-click the square floating button or use **Lock floating button** to unlock it, then drag its body to move it or its lower-right grip to resize it. Visibility, positions, and size are saved per character.
 
-Left-click either button to toggle its quick list. Each button has its own dropdowns for **List direction**, **List contents** (icons, names, or both), and **After equipping** (close the list or keep it open). The list flips or wraps near screen edges. **Show set icons in set menus** on **Rules** controls the set dropdowns separately.
+Left-click either button to toggle its quick list. On **Quick sets**, use **List anchor** to choose the side or corner where the first set appears, and **List flow** to choose the direction the remaining sets extend. Each button has its own grids, **List contents** (icons, names, or both), and **After equipping** (close the list or keep it open). The list can flip or wrap near screen edges. **Show set icons in set menus** on **Rules** controls the set dropdowns separately.
 
 Click a set to equip it. Manual selection is unavailable in combat and is not queued. Drag sets to the insertion line on **Quick sets** to reorder them. This also changes which set wins for matching items, but doesn't reorder Blizzard's Equipment Manager.
 
@@ -45,7 +45,7 @@ Names must match the client's zone text. The guide uses English names; the picke
 
 **Suggest set changes** sets the default behavior. Each rule can use **Global behavior**, **Override: suggest**, **Override: auto-equip**, or **Override: ignore**. Ignoring a rule skips it without clearing its settings. A checked set on **Quick sets** skips prompts across all eligible rules.
 
-Choose a **Suggestion method** on **Rules**. The default **Popup** explains the match. **Floating button glow** lights up the square button; **Switch icon** shows a separate button in the floating list's direction. If the floating button is hidden, the popup is used instead.
+Choose a **Suggestion method** on **Rules**. The default **Popup** explains the match. **Floating button glow** lights up the square button; **Switch icon** shows a separate button at the floating list's anchor. If the floating button is hidden, the popup is used instead.
 
 On the glowing button or switch icon, left-click to **Equip** once, right-click to **Dismiss**, or Shift-left-click to **Auto-equip** now and save the rule's auto-equip override if successful. While the button glows, Ctrl-left-click opens the quick list and Ctrl-right-click opens settings.
 

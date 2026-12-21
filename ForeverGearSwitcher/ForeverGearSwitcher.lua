@@ -29,7 +29,18 @@ local setMenu
 local showSetMenu
 local itemCache = {}
 local quickSetButtons = {}
-local directionLabels = { UP = "Up", DOWN = "Down", LEFT = "Left", RIGHT = "Right" }
+local directions = {
+    { key = "UPLEFT", label = "Upper left", point = "TOPLEFT", x = -1, y = 1 },
+    { key = "UP", label = "Up", point = "TOP", x = 0, y = 1 },
+    { key = "UPRIGHT", label = "Upper right", point = "TOPRIGHT", x = 1, y = 1 },
+    { key = "LEFT", label = "Left", point = "LEFT", x = -1, y = 0 },
+    { key = "RIGHT", label = "Right", point = "RIGHT", x = 1, y = 0 },
+    { key = "DOWNLEFT", label = "Lower left", point = "BOTTOMLEFT", x = -1, y = -1 },
+    { key = "DOWN", label = "Down", point = "BOTTOM", x = 0, y = -1 },
+    { key = "DOWNRIGHT", label = "Lower right", point = "BOTTOMRIGHT", x = 1, y = -1 },
+}
+local directionByKey = {}
+for _, direction in ipairs(directions) do directionByKey[direction.key] = direction end
 local displayLabels = { ICONS = "Icons only", NAMES = "Names only", BOTH = "Icons and names" }
 local suggestionLabels = { POPUP = "Popup", GLOW = "Floating button glow", SWITCH = "Switch icon" }
 local modeLabels = { [true] = "Override: suggest", [false] = "Override: auto-equip", ignore = "Override: ignore" }
@@ -335,8 +346,10 @@ end
 
 local function sanitizeMenu(settings)
     settings = type(settings) == "table" and settings or {}
+    local direction = directionByKey[settings.direction] and settings.direction or "DOWN"
     return {
-        direction = directionLabels[settings.direction] and settings.direction or "DOWN",
+        direction = direction,
+        anchor = directionByKey[settings.anchor] and settings.anchor or direction,
         display = displayLabels[settings.display] and settings.display or "ICONS",
         keepOpen = settings.keepOpen == true,
     }
@@ -666,8 +679,7 @@ refreshStatus = function()
     window:SetHeight(540 + height)
 end
 
-local function layoutFlyout(frame, anchor, count, width, height, gap)
-    local direction = anchor.menuSettings.direction
+local function layoutStraightFlyout(frame, anchor, direction, count, width, height, gap)
     local vertical = direction == "UP" or direction == "DOWN"
     local positive = direction == "UP" or direction == "RIGHT"
     local x, y = anchor:GetCenter()
@@ -689,7 +701,55 @@ local function layoutFlyout(frame, anchor, count, width, height, gap)
     else
         frame:SetPoint(positive and "LEFT" or "RIGHT", anchor, positive and "RIGHT" or "LEFT", positive and gap or -gap, 0)
     end
-    return vertical, positive, span
+    return function(index)
+        local line, slot = math.floor((index - 1) / span), (index - 1) % span
+        if (vertical and positive) or (not vertical and not positive) then
+            slot = span - 1 - slot
+        end
+        return (vertical and line or slot) * width, -(vertical and slot or line) * height
+    end
+end
+
+local function layoutFlyout(frame, button, count, width, height, gap)
+    local settings = button.menuSettings
+    local side, flow = directionByKey[settings.anchor], directionByKey[settings.direction]
+    if side == flow and (side.x == 0 or side.y == 0) then
+        return layoutStraightFlyout(frame, button, side.key, count, width, height, gap)
+    end
+
+    -- Place the first tile against the chosen point; the rest extend from that tile.
+    local x, y = button:GetCenter()
+    local scale = button:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local left = side.x * gap - (1 - side.x) * width / 2
+    local bottom = side.y * gap - (1 - side.y) * height / 2
+    local screenX = (x + side.x * button:GetWidth() / 2) * scale + left
+    local screenY = (y + side.y * button:GetHeight() / 2) * scale + bottom
+    local right = UIParent:GetWidth() - screenX - width
+    local above = UIParent:GetHeight() - screenY - height
+    local columns = 1 + math.floor((flow.x > 0 and right or screenX) / width)
+    local rows = 1 + math.floor((flow.y > 0 and above or screenY) / height)
+    local span = math.max(1, math.min(count, flow.x == 0 and count or columns, flow.y == 0 and count or rows))
+    local wrapHorizontally = flow.y ~= 0 and (flow.x == 0 or columns >= rows)
+    local wrapX = wrapHorizontally and (right >= screenX and 1 or -1) or 0
+    local wrapY = not wrapHorizontally and (above >= screenY and 1 or -1) or 0
+
+    local positions = {}
+    local minX, maxX, minY, maxY = 0, 0, 0, 0
+    for index = 1, count do
+        local lane, slot = math.floor((index - 1) / span), (index - 1) % span
+        local dx = (slot * flow.x + lane * wrapX) * width
+        local dy = (slot * flow.y + lane * wrapY) * height
+        positions[index] = { dx, dy }
+        minX, maxX = math.min(minX, dx), math.max(maxX, dx)
+        minY, maxY = math.min(minY, dy), math.max(maxY, dy)
+    end
+    frame:SetSize(maxX - minX + width, maxY - minY + height)
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", button, side.point, left + minX, bottom + maxY + height)
+    return function(index)
+        local position = positions[index]
+        return position[1] - minX, position[2] - maxY
+    end
 end
 
 local function positionSwitch()
@@ -1037,7 +1097,7 @@ showSetMenu = function(anchor)
     local height = icons and 26 or 22
     local switch = gearButton.switch
     local gap = switch and switch:IsShown() and switch:GetWidth() + 2 * switchGap or 0
-    local vertical, positive, span = layoutFlyout(setMenu, gearButton, count, width, height, gap)
+    local cellPosition = layoutFlyout(setMenu, gearButton, count, width, height, gap)
     local function showButton(index, label, iconFileID, onClick)
         local menuButton = quickSetButtons[index]
         if not menuButton then
@@ -1059,14 +1119,10 @@ showSetMenu = function(anchor)
             menuButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
             quickSetButtons[index] = menuButton
         end
-        local line, slot = math.floor((index - 1) / span), (index - 1) % span
-        if (vertical and positive) or (not vertical and not positive) then
-            slot = span - 1 - slot
-        end
+        local x, y = cellPosition(index)
         menuButton:SetSize(width - 2, height - 2)
         menuButton:ClearAllPoints()
-        menuButton:SetPoint("TOPLEFT", 1 + (vertical and line or slot) * width,
-            -1 - (vertical and slot or line) * height)
+        menuButton:SetPoint("TOPLEFT", 1 + x, -1 + y)
         menuButton.itemName = label
         menuButton.icon:ClearAllPoints()
         menuButton.icon:SetPoint(labels and "LEFT" or "CENTER", labels and 4 or 0, 0)
@@ -2247,11 +2303,59 @@ local function createAssignmentsTab(frame)
     return page
 end
 
+local function createDirectionGrid(page, x, top, title, settings, key, onChange)
+    local buttons = {}
+    local label = page:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetPoint("TOPLEFT", x, -top)
+    label:SetText(title)
+    local function refresh()
+        for value, button in pairs(buttons) do
+            button.selected:SetShown(settings[key] == value)
+        end
+    end
+    for _, direction in ipairs(directions) do
+        local value = direction.key
+        local button = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+        button:SetSize(22, 22)
+        button:SetPoint("TOPLEFT", x + (direction.x + 1) * 24, -top - 16 + (direction.y - 1) * 24)
+        local selected = button:CreateTexture(nil, "OVERLAY")
+        selected:SetPoint("TOPLEFT", 3, -3)
+        selected:SetPoint("BOTTOMRIGHT", -3, 3)
+        selected:SetColorTexture(0.35, 0.75, 1, 0.55)
+        button.selected = selected
+        if key == "direction" then
+            local arrow = button:CreateTexture(nil, "OVERLAY", nil, 1)
+            arrow:SetSize(20, 20)
+            arrow:SetPoint("CENTER")
+            arrow:SetTexture("Interface/ChatFrame/UI-ChatIcon-ScrollUp-Up")
+            arrow:SetRotation(math.atan2(-direction.x, direction.y))
+        end
+        button:SetScript("OnClick", function()
+            settings[key] = value
+            refresh()
+            onChange()
+        end)
+        button:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(title .. ": " .. direction.label)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        buttons[value] = button
+    end
+    refresh()
+    return buttons
+end
+
 local function createMenuOptions(page, top, settings)
     local controls = {}
     local function refreshMenu()
+        if settings == db.floatingMenu and floatingButton.switch:IsShown() then positionSwitch() end
         if setMenu and setMenu:IsShown() and menuAnchor.menuSettings == settings then showSetMenu() end
     end
+    controls.anchor = createDirectionGrid(page, 326, top, "List anchor", settings, "anchor", refreshMenu)
+    controls.direction = createDirectionGrid(page, 477, top, "List flow", settings, "direction", refreshMenu)
+    top = top + 92
     local function option(key, title, values, labels)
         local dropdown = optionDropdown(page, 164, title, settings, key, values, labels, refreshMenu)
         dropdown:SetPoint("TOPLEFT", 446, -top)
@@ -2261,7 +2365,6 @@ local function createMenuOptions(page, top, settings)
         controls[key] = dropdown
         top = top + 30
     end
-    option("direction", "List direction", { "UP", "DOWN", "LEFT", "RIGHT" }, directionLabels)
     option("display", "List contents", { "ICONS", "NAMES", "BOTH" }, displayLabels)
     option("keepOpen", "After equipping", { false, true }, { [false] = "Close list", [true] = "Keep list open" })
     return controls
@@ -2279,14 +2382,14 @@ local function createQuickSetsTab(frame)
         db.showMinimapButton = self:GetChecked() and true or false
         updateGearButton()
     end)
-    frame.minimapMenu = createMenuOptions(page, 42, db.minimapMenu)
-    frame.floatingButton = checkbox(page, 300, 152, "Show floating button", function(self)
+    frame.minimapMenu = createMenuOptions(page, 40, db.minimapMenu)
+    frame.floatingButton = checkbox(page, 300, 198, "Show floating button", function(self)
         db.floatingButton = self:GetChecked() and true or false
         updateGearButton()
         refreshWindow()
     end)
-    frame.floatingMenu = createMenuOptions(page, 186, db.floatingMenu)
-    frame.buttonLocked = checkbox(page, 300, 276, "Lock floating button", function(self)
+    frame.floatingMenu = createMenuOptions(page, 230, db.floatingMenu)
+    frame.buttonLocked = checkbox(page, 300, 382, "Lock floating button", function(self)
         db.buttonLocked = self:GetChecked() and true or false
         updateGearButton()
     end)

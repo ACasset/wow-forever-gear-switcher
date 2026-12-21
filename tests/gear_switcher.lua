@@ -4,7 +4,7 @@ local widget = {}
 local function noop() end
 for method in ([[
     SetFrameStrata SetFrameLevel SetClampedToScreen SetBackdropColor SetBackdropBorderColor
-    SetHighlightTexture SetAllPoints SetTextColor SetJustifyH SetVertexColor SetBlendMode
+    SetHighlightTexture SetAllPoints SetTextColor SetJustifyH SetVertexColor SetBlendMode SetRotation
     SetColorTexture SetAlpha SetMovable SetUserPlaced SetScrollChild SetVerticalScroll EnableMouse RegisterForDrag
     RegisterForClicks StartMoving StopMovingOrSizing SetAutoFocus SetMaxLetters ClearFocus SetFocus
 ]]):gmatch("%S+") do
@@ -242,8 +242,8 @@ gear:click("LeftButton")
 settings.minimapMenu.display:click()
 choices["Names only"]()
 assert(not quick.icon.shown and quick.label.text == "Dunes")
-settings.minimapMenu.direction:click()
-choices.Left()
+settings.minimapMenu.anchor.LEFT:click()
+settings.minimapMenu.direction.LEFT:click()
 assert(quick.parent.point[1] == "RIGHT" and quick.parent.point[3] == "LEFT")
 settings.floatingButton:click(true)
 assert(gear:IsShown() and ForeverGearSwitcherFloatingButton:IsShown())
@@ -292,8 +292,8 @@ settings.floatingButton:click(true)
 assert(gear:IsShown() and gear.point[4] == 240 and gear.point[5] == 160)
 settings.floatingMenu.display:click()
 choices["Icons and names"]()
-settings.floatingMenu.direction:click()
-choices.Up()
+settings.floatingMenu.anchor.UP:click()
+settings.floatingMenu.direction.UP:click()
 gear:click("LeftButton")
 assert(quick.parent.point[1] == "BOTTOM" and quick.icon.shown and quick.label.shown and quick.label.text == "Dunes")
 combat = true
@@ -768,10 +768,10 @@ settings.suggestionMethod:click()
 choices["Switch icon"]()
 find("text", "Retry"):click()
 local switch = gear.switch
-for _, flow in ipairs({ { "Up", "TOP" }, { "Down", "BOTTOM" }, { "Left", "LEFT" }, { "Right", "RIGHT" } }) do
+for _, flow in ipairs({ { "UP", "TOP" }, { "DOWN", "BOTTOM" }, { "LEFT", "LEFT" }, { "RIGHT", "RIGHT" } }) do
     settings.quickSetsTab.tab:click()
-    settings.floatingMenu.direction:click()
-    choices[flow[1]]()
+    settings.floatingMenu.anchor[flow[1]]:click()
+    settings.floatingMenu.direction[flow[1]]:click()
     settings:Hide()
     assert(switch:IsShown() and switch.point[2] == gear and switch.point[3] == flow[2])
     assert(not gear.glow:IsShown() and not popup:IsShown())
@@ -1149,6 +1149,47 @@ do
 
     C_EquipmentSet.UseEquipmentSet = originalUseSet
     UnitCastingInfo, UnitChannelInfo = nil, nil
+end
+
+do
+    local menus = { schemaVersion = 5, floatingButton = true,
+        minimapMenu = { direction = "RIGHT" }, floatingMenu = { direction = "UP" } }
+    loadAddon(menus)
+    assert(menus.minimapMenu.anchor == "RIGHT" and menus.floatingMenu.anchor == "UP")
+    local minimap, floating = ForeverGearSwitcherButton, ForeverGearSwitcherFloatingButton
+    minimap:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    settings.quickSetsTab.tab:click()
+    local mapOptions, floatingOptions = settings.minimapMenu, settings.floatingMenu
+    mapOptions.anchor.UP:click()
+    minimap:click("LeftButton")
+    local first, second, third = find("itemName", "Dunes"), find("itemName", "Forest"), find("itemName", "PvP")
+    local menu = first.parent
+    assert(menu.point[2] == minimap and menu.point[3] == "TOP")
+    assert(second.point[2] > first.point[2] and second.point[3] == first.point[3])
+    assert(mapOptions.anchor.UP.selected:IsShown() and not mapOptions.anchor.RIGHT.selected:IsShown())
+
+    -- Changing flow while the menu is open keeps its anchor and repositions the tiles.
+    mapOptions.direction.LEFT:click()
+    assert(menu:IsShown() and menu.point[3] == "TOP" and second.point[2] < first.point[2])
+    assert(menus.floatingMenu.anchor == "UP" and menus.floatingMenu.direction == "UP")
+    floatingOptions.anchor.DOWNLEFT:click()
+    floatingOptions.direction.DOWNRIGHT:click()
+    floating:click("LeftButton")
+    assert(menu.point[2] == floating and menu.point[3] == "BOTTOMLEFT")
+    assert(second.point[2] > first.point[2] and second.point[3] < first.point[3])
+
+    -- A diagonal flow near an edge wraps without stacking tiles.
+    floating.x = 1190
+    floatingOptions.display:click()
+    choices["Icons and names"]()
+    assert(menu.point[3] == "BOTTOMLEFT")
+    for _, pair in ipairs({ { first, second }, { first, third }, { second, third } }) do
+        assert(pair[1].point[2] ~= pair[2].point[2] or pair[1].point[3] ~= pair[2].point[3])
+    end
+    loadAddon(menus)
+    assert(menus.minimapMenu.anchor == "UP" and menus.minimapMenu.direction == "LEFT")
+    assert(menus.floatingMenu.anchor == "DOWNLEFT" and menus.floatingMenu.direction == "DOWNRIGHT")
 end
 
 print("Gear switcher scenarios passed")

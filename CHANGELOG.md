@@ -6,6 +6,7 @@
 - Clear assignments when their equipment set is deleted or renamed.
 - Remove the blue outline from the floating button without changing its menu.
 - Retry automatic gear changes blocked by casting, channeling, or other temporary problems.
+- Choose each quick list's starting side or corner and its flow direction independently.
 
 ## 1.5.0
 
