@@ -6,13 +6,29 @@ on:
       - main
     tags:
       - '**'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release (major.minor.patch). Leave empty to use the TOC version.
+        required: false
+        type: string
+      create_tag:
+        description: Create the version tag at the selected commit (version must match the TOC)
+        required: false
+        type: boolean
+        default: true
+      deploy_curseforge:
+        description: Deploy to CurseForge
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   tag-version:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -23,37 +39,68 @@ jobs:
       - name: Check out pushed commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
 
-      - name: Create version tag if missing
+      - name: Resolve version tag
         id: create-tag
         shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CREATE_TAG: ${{ inputs.create_tag }}
+          INPUT_DEPLOY: ${{ inputs.deploy_curseforge }}
         run: |
-          TAG="$(awk -F': *' '$1 == "## Version" { sub(/\r$/, "", $2); print $2; exit }' ForeverGearSwitcher/ForeverGearSwitcher.toc)"
-          if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Expected a major.minor.patch version in ForeverGearSwitcher/ForeverGearSwitcher.toc."
+          SEMVER='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          TOC_VERSION="$(awk -F': *' '$1 == "## Version" { sub(/\r$/, "", $2); print $2; exit }' ForeverGearSwitcher/ForeverGearSwitcher.toc)"
+          MANUAL=false
+          CREATE=true
+          TAG="$TOC_VERSION"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            MANUAL=true
+            CREATE="$INPUT_CREATE_TAG"
+            TAG="${INPUT_VERSION:-$TOC_VERSION}"
+          fi
+          if [[ ! "$TAG" =~ $SEMVER ]]; then
+            echo "::error::Version '$TAG' is not a major.minor.patch version."
             exit 1
           fi
 
           REF="refs/tags/$TAG"
           git fetch --tags origin
-          if ! git show-ref --verify --quiet "$REF"; then
-            git tag "$TAG" "$GITHUB_SHA"
-            if ! git push origin "$REF"; then
-              # Another run may have claimed this version. Never overwrite its tag.
-              git fetch origin "+$REF:$REF"
+          PUBLISH=false
+          if [[ "$CREATE" == "true" ]]; then
+            if [[ "$TAG" != "$TOC_VERSION" ]]; then
+              echo "::error::Version $TAG does not match $TOC_VERSION in the selected commit's TOC."
+              exit 1
             fi
+            if ! git show-ref --verify --quiet "$REF"; then
+              git tag "$TAG" "$GITHUB_SHA"
+              if ! git push origin "$REF"; then
+                # Another run may have claimed this version. Never overwrite its tag.
+                git fetch origin "+$REF:$REF"
+              fi
+            fi
+            if [[ "$(git rev-parse "$REF^{commit}")" == "$GITHUB_SHA" ]]; then
+              PUBLISH=true
+            elif [[ "$MANUAL" == "true" ]]; then
+              echo "::error::Tag $TAG already points to another commit. Clear 'Create tag' to package the existing tag."
+              exit 1
+            else
+              echo "Tag $TAG already points to an earlier release; packaging it without publishing."
+            fi
+          elif ! git show-ref --verify --quiet "$REF"; then
+            echo "::error::Tag $TAG does not exist. Enable 'Create tag' or choose an existing version."
+            exit 1
+          fi
+          if [[ "$MANUAL" == "true" ]]; then
+            PUBLISH="$INPUT_DEPLOY"
           fi
 
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          TAG_COMMIT="$(git rev-parse "$REF^{commit}")"
-          if [[ "$TAG_COMMIT" == "$GITHUB_SHA" ]]; then
+          if [[ "$PUBLISH" == "true" ]]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Tag $TAG already points to an earlier release; packaging it without publishing."
           fi
 
   package:
     needs: tag-version
-    if: ${{ !cancelled() && (needs.tag-version.result == 'success' || startsWith(github.ref, 'refs/tags/')) }}
+    if: ${{ !cancelled() && (needs.tag-version.result == 'success' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) }}
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.tag-version.outputs.tag || github.ref_name }}
@@ -83,7 +130,7 @@ jobs:
           overwrite: true
 
       - name: Deploy to CurseForge
-        if: github.ref == 'refs/heads/main' && needs.tag-version.outputs.publish == 'true'
+        if: needs.tag-version.outputs.publish == 'true'
         shell: bash
         env:
           CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
@@ -91,6 +138,10 @@ jobs:
           CURSEFORGE_GAME_VERSION_IDS: ${{ vars.CURSEFORGE_GAME_VERSION_IDS }}
         run: |
           if [[ -z "$CURSEFORGE_PROJECT_ID" && -z "$CURSEFORGE_API_TOKEN" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "::error::CurseForge deployment was requested, but publishing is not configured."
+              exit 1
+            fi
             echo "::notice::CurseForge publishing is not configured; the GitHub artifact is available."
             exit 0
           fi

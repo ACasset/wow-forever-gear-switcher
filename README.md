@@ -70,6 +70,14 @@ git push origin package-preview
 
 Download `ForeverGearSwitcher-<tag>` from the workflow run's artifacts. Its ZIP directly contains the `ForeverGearSwitcher/` addon folder, with no nested ZIP. Tags containing `/` cannot be used as artifact names.
 
+### Manual runs
+
+To start a release manually, open **Actions → Release addon → Run workflow**, then choose a branch or tag and fill in these inputs:
+
+- **version**: A `major.minor.patch` version. Leave it empty to use the TOC version from the selected ref.
+- **create_tag** (on by default): Creates the version tag at the selected commit. The version must match that commit's TOC. The run fails if the tag already exists at another commit. If the tag already exists at the selected commit, the run continues without changing it. When this option is off, the run packages the existing tag instead and fails if the tag is missing.
+- **deploy_curseforge** (off by default): Uploads the package to CurseForge. If CurseForge publishing is not configured, the run fails.
+
 ### Enable CurseForge publishing
 
 In the repository's **Settings → Secrets and variables → Actions**, add the numeric project ID as a repository variable named `CURSEFORGE_PROJECT_ID` and a [CurseForge author upload token](https://support.curseforge.com/en/support/solutions/articles/9000197321) as a repository secret named `CURSEFORGE_API_TOKEN`. Do not paste the token into chat or commit it. If the project needs explicit game versions, set `CURSEFORGE_GAME_VERSION_IDS` to a comma-separated list of CurseForge version IDs (not TOC interface numbers). Leave both the project ID and token unset for GitHub-only packaging.

@@ -44,19 +44,7 @@ class PackageTest < Minitest::Test
 
   def test_existing_tag_can_be_retried_but_does_not_publish_from_later_commit
     Dir.mktmpdir do |dir|
-      origin = File.join(dir, "origin")
-      repo = File.join(dir, "repo")
-      FileUtils.mkdir_p(repo)
-      command(dir, "git", "init", "-q", "--bare", origin)
-      command(repo, "git", "init", "-q")
-      command(repo, "git", "remote", "add", "origin", origin)
-      command(repo, "git", "config", "user.name", "Test")
-      command(repo, "git", "config", "user.email", "test@example.invalid")
-      FileUtils.cp_r(File.join(ROOT, "ForeverGearSwitcher"), repo)
-      File.write(File.join(repo, "ForeverGearSwitcher/ForeverGearSwitcher.toc"), "## Version: 2.3.4\n")
-      command(repo, "git", "add", ".")
-      command(repo, "git", "commit", "--no-gpg-sign", "-qm", "Release")
-      first_commit = command(repo, "git", "rev-parse", "HEAD").strip
+      repo, origin, first_commit = release_repo(dir)
       output = File.join(dir, "output")
 
       2.times do
@@ -74,6 +62,30 @@ class PackageTest < Minitest::Test
       assert_equal ["tag=2.3.4"], File.readlines(output, chomp: true)
       assert_equal "#{first_commit}\trefs/tags/2.3.4",
                    command(repo, "git", "ls-remote", "--refs", "origin", "refs/tags/2.3.4").strip
+    end
+  end
+
+  def test_manual_run_inputs
+    Dir.mktmpdir do |dir|
+      repo, _, first_commit = release_repo(dir)
+      output = File.join(dir, "output")
+      run = lambda do |sha, version, create, deploy|
+        File.write(output, "")
+        env = { "GITHUB_EVENT_NAME" => "workflow_dispatch", "GITHUB_SHA" => sha, "GITHUB_OUTPUT" => output,
+                "INPUT_VERSION" => version, "INPUT_CREATE_TAG" => create, "INPUT_DEPLOY" => deploy }
+        _, _, status = Open3.capture3(env, "bash", "-eo", "pipefail", "-c", @tag, chdir: repo)
+        [status.success?, File.readlines(output, chomp: true)]
+      end
+
+      assert_equal [false, []], run.(first_commit, "2.3.4", "false", "true"), "missing tag without Create tag"
+      assert_equal [false, []], run.(first_commit, "2.3", "true", "false"), "invalid semver"
+      assert_equal [false, []], run.(first_commit, "2.3.5", "true", "false"), "version differs from TOC"
+      assert_equal [true, ["tag=2.3.4"]], run.(first_commit, "", "true", "false")
+
+      command(repo, "git", "commit", "--no-gpg-sign", "--allow-empty", "-qm", "Later change")
+      next_commit = command(repo, "git", "rev-parse", "HEAD").strip
+      assert_equal [false, []], run.(next_commit, "2.3.4", "true", "true"), "tag exists at another commit"
+      assert_equal [true, ["tag=2.3.4", "publish=true"]], run.(next_commit, "2.3.4", "false", "true")
     end
   end
 
@@ -108,6 +120,22 @@ class PackageTest < Minitest::Test
   end
 
   private
+
+  def release_repo(dir)
+    origin = File.join(dir, "origin")
+    repo = File.join(dir, "repo")
+    FileUtils.mkdir_p(repo)
+    command(dir, "git", "init", "-q", "--bare", origin)
+    command(repo, "git", "init", "-q")
+    command(repo, "git", "remote", "add", "origin", origin)
+    command(repo, "git", "config", "user.name", "Test")
+    command(repo, "git", "config", "user.email", "test@example.invalid")
+    FileUtils.cp_r(File.join(ROOT, "ForeverGearSwitcher"), repo)
+    File.write(File.join(repo, "ForeverGearSwitcher/ForeverGearSwitcher.toc"), "## Version: 2.3.4\n")
+    command(repo, "git", "add", ".")
+    command(repo, "git", "commit", "--no-gpg-sign", "-qm", "Release")
+    [repo, origin, command(repo, "git", "rev-parse", "HEAD").strip]
+  end
 
   def command(dir, *args, env: {})
     output, error, status = Open3.capture3(env, *args, chdir: dir)
