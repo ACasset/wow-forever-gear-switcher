@@ -1,6 +1,6 @@
 ## Unreleased
 
-- New versions can be published automatically to CurseForge, with the release notes included.
+- New versions can be published automatically to CurseForge with the full changelog included.
 
 ## 1.5.1
 

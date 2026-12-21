@@ -121,6 +121,11 @@ jobs:
           mkdir -p package
           cp -R ForeverGearSwitcher package/
 
+      - name: Create installable ZIP
+        shell: bash
+        run: |
+          (cd package && zip -qrX "../ForeverGearSwitcher-$TAG.zip" ForeverGearSwitcher)
+
       - name: Upload addon folder
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node 24)
         with:
@@ -154,22 +159,21 @@ jobs:
             exit 1
           fi
 
-          CHANGELOG="$(awk -v heading="## $TAG" '
+          RELEASE_NOTES="$(awk -v heading="## $TAG" '
             { sub(/\r$/, "") }
             $0 == heading { found = 1; next }
             found && /^## / { exit }
             found { print }
           ' CHANGELOG.md)"
-          if [[ -z "${CHANGELOG//[[:space:]]/}" ]]; then
+          if [[ -z "${RELEASE_NOTES//[[:space:]]/}" ]]; then
             echo "::error::CHANGELOG.md is missing release notes for $TAG."
             exit 1
           fi
 
           ARCHIVE="ForeverGearSwitcher-$TAG.zip"
-          (cd package && zip -qrX "../$ARCHIVE" ForeverGearSwitcher)
           METADATA="$(jq -cn \
-            --arg name "Forever Gear Switcher $TAG" \
-            --arg changelog "$CHANGELOG" \
+            --arg name "$ARCHIVE" \
+            --rawfile changelog CHANGELOG.md \
             --arg versions "$CURSEFORGE_GAME_VERSION_IDS" \
             '{displayName: $name, releaseType: "release", changelogType: "markdown", changelog: $changelog}
              + (if $versions == "" then {} else {gameVersions: ($versions | split(",") | map(tonumber))} end)')"
