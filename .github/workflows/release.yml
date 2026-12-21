@@ -1,0 +1,186 @@
+name: Release addon
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - '**'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release (major.minor.patch). Leave empty to use the TOC version.
+        required: false
+        type: string
+      create_tag:
+        description: Create the version tag at the selected commit (version must match the TOC)
+        required: false
+        type: boolean
+        default: true
+      deploy_curseforge:
+        description: Deploy to CurseForge
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag-version:
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.create-tag.outputs.tag }}
+      publish: ${{ steps.create-tag.outputs.publish }}
+    steps:
+      - name: Check out pushed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+
+      - name: Resolve version tag
+        id: create-tag
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CREATE_TAG: ${{ inputs.create_tag }}
+          INPUT_DEPLOY: ${{ inputs.deploy_curseforge }}
+        run: |
+          SEMVER='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          TOC_VERSION="$(awk -F': *' '$1 == "## Version" { sub(/\r$/, "", $2); print $2; exit }' ForeverGearSwitcher/ForeverGearSwitcher.toc)"
+          MANUAL=false
+          CREATE=true
+          TAG="$TOC_VERSION"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            MANUAL=true
+            CREATE="$INPUT_CREATE_TAG"
+            TAG="${INPUT_VERSION:-$TOC_VERSION}"
+          fi
+          if [[ ! "$TAG" =~ $SEMVER ]]; then
+            echo "::error::Version '$TAG' is not a major.minor.patch version."
+            exit 1
+          fi
+
+          REF="refs/tags/$TAG"
+          git fetch --tags origin
+          PUBLISH=false
+          if [[ "$CREATE" == "true" ]]; then
+            if [[ "$TAG" != "$TOC_VERSION" ]]; then
+              echo "::error::Version $TAG does not match $TOC_VERSION in the selected commit's TOC."
+              exit 1
+            fi
+            if ! git show-ref --verify --quiet "$REF"; then
+              git tag "$TAG" "$GITHUB_SHA"
+              if ! git push origin "$REF"; then
+                # Another run may have claimed this version. Never overwrite its tag.
+                git fetch origin "+$REF:$REF"
+              fi
+            fi
+            if [[ "$(git rev-parse "$REF^{commit}")" == "$GITHUB_SHA" ]]; then
+              PUBLISH=true
+            elif [[ "$MANUAL" == "true" ]]; then
+              echo "::error::Tag $TAG already points to another commit. Clear 'Create tag' to package the existing tag."
+              exit 1
+            else
+              echo "Tag $TAG already points to an earlier release; packaging it without publishing."
+            fi
+          elif ! git show-ref --verify --quiet "$REF"; then
+            echo "::error::Tag $TAG does not exist. Enable 'Create tag' or choose an existing version."
+            exit 1
+          fi
+          if [[ "$MANUAL" == "true" ]]; then
+            PUBLISH="$INPUT_DEPLOY"
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [[ "$PUBLISH" == "true" ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  package:
+    needs: tag-version
+    if: ${{ !cancelled() && (needs.tag-version.result == 'success' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.tag-version.outputs.tag || github.ref_name }}
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Stage addon folder
+        shell: bash
+        run: |
+          if [[ "$TAG" == */* ]]; then
+            echo "::error::Tag names containing '/' cannot be used in the artifact name."
+            exit 1
+          fi
+          mkdir -p package
+          cp -R ForeverGearSwitcher package/
+
+      - name: Upload addon folder
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node 24)
+        with:
+          name: ForeverGearSwitcher-${{ env.TAG }}
+          path: package/
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Deploy to CurseForge
+        if: needs.tag-version.outputs.publish == 'true'
+        shell: bash
+        env:
+          CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          CURSEFORGE_API_TOKEN: ${{ secrets.CURSEFORGE_API_TOKEN }}
+          CURSEFORGE_GAME_VERSION_IDS: ${{ vars.CURSEFORGE_GAME_VERSION_IDS }}
+        run: |
+          if [[ -z "$CURSEFORGE_PROJECT_ID" && -z "$CURSEFORGE_API_TOKEN" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "::error::CurseForge deployment was requested, but publishing is not configured."
+              exit 1
+            fi
+            echo "::notice::CurseForge publishing is not configured; the GitHub artifact is available."
+            exit 0
+          fi
+          if [[ ! "$CURSEFORGE_PROJECT_ID" =~ ^[1-9][0-9]*$ || -z "$CURSEFORGE_API_TOKEN" ]]; then
+            echo "::error::Set a numeric CURSEFORGE_PROJECT_ID and a CURSEFORGE_API_TOKEN secret."
+            exit 1
+          fi
+          if [[ -n "$CURSEFORGE_GAME_VERSION_IDS" && ! "$CURSEFORGE_GAME_VERSION_IDS" =~ ^[1-9][0-9]*(,[1-9][0-9]*)*$ ]]; then
+            echo "::error::CURSEFORGE_GAME_VERSION_IDS must be comma-separated numeric CurseForge version IDs."
+            exit 1
+          fi
+
+          CHANGELOG="$(awk -v heading="## $TAG" '
+            { sub(/\r$/, "") }
+            $0 == heading { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md)"
+          if [[ -z "${CHANGELOG//[[:space:]]/}" ]]; then
+            echo "::error::CHANGELOG.md is missing release notes for $TAG."
+            exit 1
+          fi
+
+          ARCHIVE="ForeverGearSwitcher-$TAG.zip"
+          (cd package && zip -qrX "../$ARCHIVE" ForeverGearSwitcher)
+          METADATA="$(jq -cn \
+            --arg name "Forever Gear Switcher $TAG" \
+            --arg changelog "$CHANGELOG" \
+            --arg versions "$CURSEFORGE_GAME_VERSION_IDS" \
+            '{displayName: $name, releaseType: "release", changelogType: "markdown", changelog: $changelog}
+             + (if $versions == "" then {} else {gameVersions: ($versions | split(",") | map(tonumber))} end)')"
+
+          RESPONSE="$(curl --fail --silent --show-error --max-time 120 \
+            --header "X-Api-Token: $CURSEFORGE_API_TOKEN" \
+            --form-string "metadata=$METADATA" \
+            --form "file=@$ARCHIVE;type=application/zip" \
+            "https://wow.curseforge.com/api/projects/$CURSEFORGE_PROJECT_ID/upload-file")"
+          if ! FILE_ID="$(jq -er '.id | select(type == "number" and . > 0)' <<< "$RESPONSE")"; then
+            echo "::error::CurseForge did not return an uploaded file ID."
+            exit 1
+          fi
+          echo "CurseForge accepted file $FILE_ID."
