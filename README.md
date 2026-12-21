@@ -82,7 +82,7 @@ To start a release manually, open **Actions → Release addon → Run workflow**
 
 In the repository's **Settings → Secrets and variables → Actions**, add the numeric project ID as a repository variable named `CURSEFORGE_PROJECT_ID` and a [CurseForge author upload token](https://support.curseforge.com/en/support/solutions/articles/9000197321) as a repository secret named `CURSEFORGE_API_TOKEN`. Do not paste the token into chat or commit it. If the project needs explicit game versions, set `CURSEFORGE_GAME_VERSION_IDS` to a comma-separated list of CurseForge version IDs (not TOC interface numbers). Leave both the project ID and token unset for GitHub-only packaging.
 
-The workflow uploads an installable ZIP as a CurseForge release with the matching changelog section. CurseForge can still review the upload. If a run failed during upload, check the CurseForge project for the file before rerunning to avoid duplicate uploads.
+The workflow creates an installable `ForeverGearSwitcher-<version>.zip` for every package, and uploads it to CurseForge under that name with the complete changelog when publishing is enabled. The changelog must also contain a nonempty section for the selected version. CurseForge can still review the upload. If a run failed during upload, check the CurseForge project for the file before rerunning to avoid duplicate uploads.
 
 To build an installable ZIP locally using the checked-in TOC version, run this from the repository root:
 

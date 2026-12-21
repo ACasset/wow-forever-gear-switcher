@@ -12,8 +12,11 @@ class PackageTest < Minitest::Test
     jobs = YAML.load_file(File.join(ROOT, ".github/workflows/release.yml")).fetch("jobs")
     steps = jobs.fetch("package").fetch("steps")
     @stage = steps.find { |step| step["name"] == "Stage addon folder" }.fetch("run")
+    @zip = steps.find { |step| step["name"] == "Create installable ZIP" }.fetch("run")
     @upload = steps.find { |step| step["uses"]&.start_with?("actions/upload-artifact@") }.fetch("with")
-    @deploy = steps.find { |step| step["name"] == "Deploy to CurseForge" }.fetch("run")
+    deploy = steps.find { |step| step["name"] == "Deploy to CurseForge" }
+    @deploy = deploy.fetch("run")
+    @deploy_condition = deploy.fetch("if")
     @tag = jobs.fetch("tag-version").fetch("steps").find { |step| step["id"] == "create-tag" }.fetch("run")
   end
 
@@ -81,6 +84,7 @@ class PackageTest < Minitest::Test
       assert_equal [false, []], run.(first_commit, "2.3", "true", "false"), "invalid semver"
       assert_equal [false, []], run.(first_commit, "2.3.5", "true", "false"), "version differs from TOC"
       assert_equal [true, ["tag=2.3.4"]], run.(first_commit, "", "true", "false")
+      assert_equal [true, ["tag=2.3.4"]], run.(first_commit, "2.3.4", "false", "false")
 
       command(repo, "git", "commit", "--no-gpg-sign", "--allow-empty", "-qm", "Later change")
       next_commit = command(repo, "git", "rev-parse", "HEAD").strip
@@ -89,10 +93,11 @@ class PackageTest < Minitest::Test
     end
   end
 
-  def test_curseforge_upload_uses_installable_zip_and_matching_release_notes
+  def test_curseforge_upload_uses_installable_zip_and_full_changelog
     Dir.mktmpdir do |dir|
       FileUtils.cp_r(File.join(ROOT, "ForeverGearSwitcher"), dir)
-      File.write(File.join(dir, "CHANGELOG.md"), "## Unreleased\n\nDraft\n\n## 2.3.4\n\n- Release notes\n\n## 2.3.3\n\nOld notes\n")
+      changelog = "## Unreleased\n\nDraft\n\n## 2.3.4\n\n- Release notes\n\n## 2.3.3\n\nOld notes\n"
+      File.write(File.join(dir, "CHANGELOG.md"), changelog)
       curl = File.join(dir, "curl")
       File.write(curl, "#!/bin/bash\nprintf '%s\\0' \"$@\" > request\nprintf '%s\\n' '{\"id\":42}'\n")
       File.chmod(0o755, curl)
@@ -105,17 +110,41 @@ class PackageTest < Minitest::Test
       }
 
       command(dir, "bash", "-eo", "pipefail", "-c", @stage, env: env)
+      command(dir, "bash", "-eo", "pipefail", "-c", @zip, env: env)
       command(dir, "bash", "-eo", "pipefail", "-c", @deploy, env: env)
       args = File.binread(File.join(dir, "request")).split("\0")
       assert_includes args, "https://wow.curseforge.com/api/projects/123/upload-file"
       assert_includes args, "X-Api-Token: test-only"
       assert_includes args, "file=@ForeverGearSwitcher-2.3.4.zip;type=application/zip"
       metadata = JSON.parse(args.find { |arg| arg.start_with?("metadata=") }.delete_prefix("metadata="))
-      assert_equal "- Release notes", metadata.fetch("changelog").strip
+      assert_equal "ForeverGearSwitcher-2.3.4.zip", metadata.fetch("displayName")
+      assert_equal changelog, metadata.fetch("changelog")
       assert_equal [4, 5], metadata.fetch("gameVersions")
       entries = command(dir, "unzip", "-Z1", "ForeverGearSwitcher-2.3.4.zip").lines.map(&:strip)
       assert_includes entries, "ForeverGearSwitcher/ForeverGearSwitcher.toc"
       assert entries.all? { |entry| entry.start_with?("ForeverGearSwitcher/") }
+    end
+  end
+
+  def test_zip_is_created_for_preview_without_curseforge_deployment
+    Dir.mktmpdir do |dir|
+      FileUtils.cp_r(File.join(ROOT, "ForeverGearSwitcher"), dir)
+      env = { "TAG" => "package-preview" }
+      command(dir, "bash", "-eo", "pipefail", "-c", @stage, env: env)
+      command(dir, "bash", "-eo", "pipefail", "-c", @zip, env: env)
+      assert File.file?(File.join(dir, "ForeverGearSwitcher-package-preview.zip"))
+      assert_equal "needs.tag-version.outputs.publish == 'true'", @deploy_condition
+    end
+  end
+
+  def test_curseforge_upload_requires_notes_for_selected_version
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "CHANGELOG.md"), "## 2.3.3\n\n- Old notes\n")
+      env = { "TAG" => "2.3.4", "CURSEFORGE_PROJECT_ID" => "123",
+              "CURSEFORGE_API_TOKEN" => "test-only", "CURSEFORGE_GAME_VERSION_IDS" => "" }
+      output, _, status = Open3.capture3(env, "bash", "-eo", "pipefail", "-c", @deploy, chdir: dir)
+      refute status.success?
+      assert_includes output, "CHANGELOG.md is missing release notes for 2.3.4"
     end
   end
 
