@@ -55,20 +55,26 @@ Combat and settings hide all suggestions. Unanswered suggestions can return if t
 
 ## Local checks
 
-Run `lua5.1 tests/gear_switcher.lua` from the repository root to exercise the addon with mocked game APIs. Run `ruby tests/package.rb` to check the workflow's artifact layout.
+Run `lua5.1 tests/gear_switcher.lua` from the repository root to exercise the addon with mocked game APIs. Run `ruby tests/package.rb` to check tagging, the artifact layout, and CurseForge upload preparation without contacting CurseForge.
 
-## Release packaging
+## Releases
 
-When a pull request is merged, the **Tag merged version** workflow reads `## Version` from `ForeverGearSwitcher/ForeverGearSwitcher.toc`, creates the lightweight version tag at the merge commit if it does not already exist, then explicitly calls the **Package addon** workflow to package that tag. This chain works even though a tag pushed with `GITHUB_TOKEN` does not trigger a separate tag-push workflow.
+The **Release addon** workflow runs automatically when `main` is updated, including after a pull request merges. For a new release, update `## Version` in `ForeverGearSwitcher/ForeverGearSwitcher.toc` and add a matching `## <version>` heading with release notes in `CHANGELOG.md`. The workflow creates the version tag if needed, packages that tag, and publishes it to CurseForge if configured. If the tag already points to a different commit, the workflow packages the existing tag without republishing it.
 
-You can also push a tag manually to run the **Package addon** workflow:
+You can still push a tag manually to build a GitHub artifact without publishing to CurseForge:
 
 ```sh
-git tag 1.5.1
-git push origin 1.5.1
+git tag package-preview
+git push origin package-preview
 ```
 
-The packaging workflow creates an artifact named `ForeverGearSwitcher-<tag>`. Download its ZIP from the workflow run's artifacts; the ZIP directly contains the `ForeverGearSwitcher/` addon folder, with no nested ZIP. No publishing credentials are required. Tags containing `/` cannot be used as artifact names.
+Download `ForeverGearSwitcher-<tag>` from the workflow run's artifacts. Its ZIP directly contains the `ForeverGearSwitcher/` addon folder, with no nested ZIP. Tags containing `/` cannot be used as artifact names.
+
+### Enable CurseForge publishing
+
+In the repository's **Settings → Secrets and variables → Actions**, add the numeric project ID as a repository variable named `CURSEFORGE_PROJECT_ID` and a [CurseForge author upload token](https://support.curseforge.com/en/support/solutions/articles/9000197321) as a repository secret named `CURSEFORGE_API_TOKEN`. Do not paste the token into chat or commit it. If the project needs explicit game versions, set `CURSEFORGE_GAME_VERSION_IDS` to a comma-separated list of CurseForge version IDs (not TOC interface numbers). Leave both the project ID and token unset for GitHub-only packaging.
+
+The workflow uploads an installable ZIP as a CurseForge release with the matching changelog section. CurseForge can still review the upload. If a run failed during upload, check the CurseForge project for the file before rerunning to avoid duplicate uploads.
 
 To build an installable ZIP locally using the checked-in TOC version, run this from the repository root:
 

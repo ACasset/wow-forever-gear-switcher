@@ -1,3 +1,7 @@
+## Unreleased
+
+- New versions can be published automatically to CurseForge, with the release notes included.
+
 ## 1.5.1
 
 - Choose separate equipment sets for each spec in **Biomes**, **Zones** and **Target**. Existing assignments carry over to both specs.

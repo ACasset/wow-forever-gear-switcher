@@ -4,6 +4,8 @@
 
 Forever Gear Switcher equips a saved gear set while swimming, mounted, in a particular biome or zone, or targeting a creature. Choose automatic switching or suggestions for each rule, or switch manually from the minimap or floating button.
 
+For manual installation, extract the `ForeverGearSwitcher` folder into your WoW Forever client's `Interface/AddOns` folder, then restart the game and enable the addon.
+
 ## Features
 
 - Choose one swimming set and one mounted set, shared across specs
