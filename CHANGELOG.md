@@ -1,8 +1,4 @@
-## Unreleased
-
-- New versions can be published automatically to CurseForge with the full changelog included.
-
-## 1.6.0-beta.1
+## 1.6.0-beta
 
 - Choose a row or column quick-list layout with an example, automatic wrapping and edge handling. Existing characters keep their previous layout until they choose a new one.
 - Find button controls on the new **Buttons** tab. Settings for hidden buttons are disabled, and the floating button's lock is alongside its other controls.
