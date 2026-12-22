@@ -233,7 +233,7 @@ assert(not settings.title and not settings.equipped and not settings.suggested)
 assert(settings.rows.zone.label.text:find("Zones") and settings.rows.biome.label.text:find("Biomes"))
 assert(settings.rows.zone.link and settings.rows.biome.link and settings.rows.target.link)
 assert(not settings.rows.zone.cells[1] and settings.fallbackRow.label.text == "Default gear")
-assert(settings.assignments.text == "Edit assignments (1)")
+assert(not settings.assignments)
 settings.buttonsTab.tab:click()
 checkTab(settings, settings.buttonsTab)
 gear:click("LeftButton")
@@ -325,7 +325,7 @@ quick:click()
 assert(not quick.parent:IsShown())
 
 settings.rulesTab.tab:click()
-settings.assignments:click()
+settings.assignmentsTab.tab:click()
 local assignments = settings.assignmentsTab
 local editor = assignments.biomes
 checkTab(settings, assignments)
@@ -471,9 +471,10 @@ swimming = false
 events:fire("OnUpdate", 0.5)
 settings.rows.zone.link:click()
 assert(settings.activePage == settings.assignmentsTab and settings.assignmentsTab.activePage == settings.assignmentsTab.zones)
-settings.assignmentsTab.zones.specEnabled[2]:click(false)
+settings.rulesTab.tab:click()
+settings.rows.zone.specToggles[2]:click()
 assert(specs.zoneEnabled[2] == false and specs.biomeEnabled[2])
-settings.assignmentsTab.zones.specEnabled[2]:click(true)
+settings.rows.zone.specToggles[2]:click()
 assert(specs.zoneEnabled[2] == true)
 -- Without dual specialization, only the primary column is shown.
 specCount = 1
@@ -816,10 +817,9 @@ assert(equipped == 3)
 gear = ForeverGearSwitcherButton
 gear:click("RightButton")
 settings = ForeverGearSwitcherWindow
+settings.rows.target.specToggles[1]:click()
 settings.rows.target.link:click()
-settings.assignmentsTab.target.specEnabled[1]:click(true)
 assert(equipped == 1 and tooltipLines(gear):find("Royal Seal of Eldre'Thalas for Humanoid"))
-settings.assignments:click()
 assignments = settings.assignmentsTab
 assignments.target.tab:click()
 checkTab(assignments, assignments.target)
@@ -854,8 +854,8 @@ creature, specGroup = "Humanoid", 2
 events:fire("OnEvent", "ACTIVE_TALENT_GROUP_CHANGED")
 assert(equipped == 1)
 settings.rulesTab.tab:click()
+settings.rows.target.specToggles[2]:click()
 settings.rows.target.link:click()
-settings.assignmentsTab.target.specEnabled[2]:click(true)
 assert(equipped == 1 and humanoid.setDropdowns[2].text == "None")
 humanoid.setDropdowns[2]:click()
 choices["|T3:16:16|t Travel"]()
@@ -956,10 +956,17 @@ assert(editor.selectedBiome == customKey and editor.heading.text == "My route" a
 editor.search:SetText("aLtErAc")
 editor.search:fire("OnTextChanged")
 assert(zoneRow("Alterac Valley").kind.text == "Zone" and not zoneRow("Gadgetzan"))
+editor.search:SetText("Gadgetzan")
+editor.search:fire("OnTextChanged")
+assert(zoneRow("Gadgetzan").point[2] > zoneRow("Tanaris").point[2])
+assert(zoneRow("Tanaris").point[3] - zoneRow("Gadgetzan").point[3] == 20)
 editor.search:SetText("visited")
 editor.search:fire("OnTextChanged")
 assert(zoneRow(subzone).kind.text == "Subzone" and not zoneRow("Alterac Valley"))
 zoneRow(subzone):click()
+assert(not zoneRow("Tanaris").check:GetChecked() and zoneRow(subzone).check:GetChecked())
+assert(zoneRow("Tanaris").point[2] == 0 and zoneRow(subzone).point[2] > 0)
+assert(zoneRow("Tanaris").point[3] - zoneRow(subzone).point[3] == 20)
 editor.setDropdowns[1]:click()
 choices["|T2:16:16|t Forest"]()
 assert(groups.biomeSets[customKey][1] == "Forest" and equipped == 2)
@@ -1000,7 +1007,7 @@ events:fire("OnEvent", "ACTIVE_TALENT_GROUP_CHANGED")
 assert(equipped == 2)
 specCount, specGroup = 1, 1
 events:fire("OnEvent", "PLAYER_TALENT_UPDATE")
-assert(not editor.setDropdowns[2]:IsShown() and not editor.specEnabled[2]:IsShown())
+assert(not editor.setDropdowns[2]:IsShown() and not editor.specHeaders[2]:IsShown() and not editor.specEnabled)
 specCount, specGroup = 2, 1
 settings.rulesTab.tab:click()
 settings.rows.zone.link:click()
@@ -1272,6 +1279,53 @@ do
     shift = false
     assert(menu.scroll:GetHorizontalScroll() ~= initialHorizontal)
     UIParent:SetSize(1200, 800)
+end
+
+do
+    zone, subzone, creature, specGroup, equipped = "Tanaris", "", "Humanoid", 1, nil
+    items[1] = 18465
+    local profile = {
+        schemaVersion = 6, enabled = true, ruleOrder = { "target", "zone", "biome" },
+        ruleSets = { fallback = { "PvP" } }, biomeSets = { desert = { "Dunes" }, user1 = { "Forest" } },
+        customBiomes = { { key = "user1", label = "Test route" } }, biomeOverrides = { Tanaris = { desert = true, user1 = true } },
+        suggestChangesByRule = { target = false, biome = true },
+    }
+    events = loadAddon(profile)
+    gear = ForeverGearSwitcherButton
+    gear:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    settings.rows.target.link:click()
+    local target = settings.assignmentsTab.target
+    events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
+    assert(equipped == 1 and not target.specEnabled)
+    equipped = nil
+    target.rows.Humanoid.mode:click()
+    choices["Override: suggest"]()
+    assert(not equipped and settings.suggestedStatus.text:find("Humanoid"))
+    target.rows.Humanoid.mode:click()
+    choices["Override: ignore"]()
+    assert(equipped == 2 and profile.entryModes.target.Humanoid == "ignore")
+    settings.assignmentsTab.zones.tab:click()
+    editor = settings.assignmentsTab.zones
+    biomeRow("user1"):click()
+    editor.mode:click()
+    choices["Override: ignore"]()
+    assert(equipped == 2 and settings.suggestedStatus.text:find("Desert"))
+    settings.assignmentsTab.biomes.tab:click()
+    editor = settings.assignmentsTab.biomes
+    biomeRow("desert"):click()
+    editor.mode:click()
+    choices["Override: auto-equip"]()
+    assert(equipped == 1 and profile.entryModes.biome.desert == false)
+    editor.mode:click()
+    choices["Override: ignore"]()
+    assert(equipped == 3)
+    editor.mode:click()
+    choices["Rule behavior"]()
+    assert(profile.entryModes.biome.desert == nil and settings.suggestedStatus.text:find("Desert"))
+    loadAddon(profile)
+    assert(profile.entryModes.target.Humanoid == "ignore" and profile.entryModes.zone.user1 == "ignore")
+    assert(profile.suggestChangesByRule.target == false and profile.suggestChangesByRule.biome == true)
 end
 
 print("Gear switcher scenarios passed")

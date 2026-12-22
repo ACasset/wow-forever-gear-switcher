@@ -28,8 +28,8 @@ For manual installation, extract the `ForeverGearSwitcher` folder into your WoW 
 1. Create your equipment sets in Blizzard's Equipment Manager.
 2. Type `/fgs` to open Forever Gear Switcher.
 3. On **Rules**, choose shared sets for swimming and mounting, and **Default gear** for each spec. On dual-spec characters, click the duplicate icon to copy a primary setting.
-4. Use a rule's assignment button, or click **Edit assignments** to open **Biomes, zones & targets**.
-5. Enable each rule for the desired specs and choose their sets.
+4. Enable **Zones**, **Biomes**, and **Target** for the desired specs on **Rules**.
+5. Use **Assignments** on a rule's row to choose its sets by spec.
 6. Enable automatic switching.
 
 Drag a rule name to the insertion line to change priority. The first eligible match wins. **Default gear** applies last.
@@ -41,6 +41,8 @@ The addon leaves your current gear unchanged if no rule matches and does not aut
 ## Suggestions
 
 Enable **Suggest set changes** to confirm gear changes by default. Each rule offers **Global behavior**, **Override: suggest**, **Override: auto-equip**, or **Override: ignore**. Ignore skips the rule without removing your choices. Checked sets on **Sets** skip confirmation.
+
+Each biome, location group, and target type can inherit its rule's behavior or use its own **Mode** for both specs.
 
 Choose **Popup**, **Floating button glow**, or **Switch icon** on **Rules**. The switch icon appears at the floating list's anchor. If the floating button is hidden, suggestions use a popup. All three methods hide during combat and while settings are open.
 
@@ -54,7 +56,7 @@ Left-click the glowing button or switch icon to **Equip** once. Shift-left-click
 - **Zones** includes **Alterac Valley**, **Battlegrounds**, and **Plaguelands and dungeons**. Click **New location group** to create your own. Select a group to assign a set and search for zones or subzones to include. **Restore default zones** resets the selected built-in entry.
 - **Target** lets you pick a set for each creature type. Changing or clearing your target updates the match.
 
-Choose a set for each available spec. Each rule tries your assigned sets first, then checks quick sets in order for recognized items, such as an Alterac Valley insignia or Seal of the Dawn against Undead. Uncheck a spec to skip that rule.
+Choose a set for each available spec. Each rule tries your assigned sets first, then checks quick sets in order for recognized items, such as an Alterac Valley insignia or Seal of the Dawn against Undead. Set a rule to **Off** for a spec on **Rules** to skip it. Known subzones in **Zones** appear under their parent zone, without automatically checking it.
 
 ## Quick Gear Button
 

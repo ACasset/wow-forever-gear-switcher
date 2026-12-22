@@ -79,6 +79,13 @@ ForeverGearSwitcherZoneData = {
         ["Gates of Ahn'Qiraj"] = true,
         ["Thalanaar"] = true,
     },
+    subzoneParents = {
+        ["Booty Bay"] = "Stranglethorn Vale",
+        ["Everlook"] = "Winterspring",
+        ["Gadgetzan"] = "Tanaris",
+        ["Gates of Ahn'Qiraj"] = "Silithus",
+        ["Thalanaar"] = "Feralas",
+    },
     -- https://wowforever.be/fr/guides/biomes/ (client spellings, including straight apostrophes)
     biomes = {
         { key = "forest", label = "Forest and Grassland" },

@@ -11,7 +11,7 @@ Copy the `ForeverGearSwitcher` folder into your Forever client's `Interface/AddO
 1. Create equipment sets in the game's Equipment Manager first.
 2. Type `/fgs` or right-click either gear button to open settings. On **Rules**, choose one set for **Swimming** and one for **Mounted**; each applies to both specs.
 3. Choose **Default gear** for each spec. The duplicate icon copies the primary value to the secondary column, which appears after you learn dual specialization.
-4. Use the **Zones**, **Biomes** or **Target** rule's assignment button, or click **Edit assignments**. Enable each rule for the desired specs and choose their sets. Choose how to handle suggestions, then enable automatic switching.
+4. On **Rules**, enable **Zones**, **Biomes**, or **Target** for the desired specs and use the rule's **Assignments** button to choose sets. Choose how to handle suggestions, then enable automatic switching.
 
 The top of settings and the gear button tooltips show the equipped and suggested sets and their reasons. Sets chosen from the quick list say so. For sets equipped elsewhere, the first enabled rule assigned to them is shown.
 
@@ -31,19 +31,21 @@ Click a set to equip it. Manual selection is unavailable in combat and is not qu
 
 ## Biomes, zones & targets
 
-Each subtab controls a separate rule. Choose a set for each available spec and use the spec checkbox to enable or disable the rule. Within a rule, an assigned set takes priority. Otherwise the addon looks through quick sets in order for a recognized item. Disable the rule for a spec to skip both kinds of match.
+Each subtab controls a separate rule. Choose a set under **Primary spec** or **Secondary spec**. Within a rule, an assigned set takes priority. Otherwise the addon looks through quick sets in order for a recognized item. Set the rule to **Off** for a spec on **Rules** to skip both kinds of match.
 
 - **Biomes** uses the first matching terrain biome with an assigned set. Recognized subzones such as Gadgetzan, and subzones you add to a biome, use their own biomes instead of their zone's.
 - **Zones** checks custom groups first, then **Alterac Valley**, **Battlegrounds**, and **Plaguelands and dungeons** (Eastern and Western Plaguelands, Scholomance, Stratholme, and Naxxramas). Selecting a whole zone covers its subzones. Zone items include battleground insignias and Argent Dawn trinkets.
 - **Target** matches the current target's creature type. Assign sets to types such as Humanoid or Undead. Recognized items include the Rogue's Royal Seal of Eldre'Thalas for Humanoids and Seal of the Dawn for Undead. With no target or no creature type, this rule is skipped.
 
-Click **New location group**, type a name, and press Enter. Choose the sets for your specs, then check the zones or subzones it should cover. Use **Search zones** to filter by name. Rows label whole zones (including instances) and subzones separately; legacy names without a known type are marked **Unclassified**. The list includes locations from the [WoW Forever biome guide](https://wowforever.be/fr/guides/biomes/), Barrow Deeps, Hyjal Summit, and locations you visit. **Restore default zones** resets membership for the selected built-in entry.
+Click **New location group**, type a name, and press Enter. Choose the sets for your specs, then check the zones or subzones it should cover. Use **Search zones** to filter by name. On **Zones**, known subzones appear indented under their parent, even when only the subzone is checked. Legacy names without a known type are marked **Unclassified**. The list includes locations from the [WoW Forever biome guide](https://wowforever.be/fr/guides/biomes/), Barrow Deeps, Hyjal Summit, and locations you visit. **Restore default zones** resets membership for the selected built-in entry.
 
 Names must match the client's zone text. The guide uses English names; the picker also includes your current zone and subzone and automatically imports previous zone names and comma-separated additions, including localized names. The catalogue in `ForeverGearSwitcher/ZoneData.lua` covers selected items, not every possible variant.
 
 ## Suggestions
 
 **Suggest set changes** sets the default behavior. Each rule can use **Global behavior**, **Override: suggest**, **Override: auto-equip**, or **Override: ignore**. Ignoring a rule skips it without clearing its settings. A checked set on **Sets** skips prompts across all eligible rules.
+
+Each biome, location group, and target type also has a **Mode**. **Rule behavior** inherits its rule's setting; other choices override it for that entry, for both specs. An ignored rule or a rule that is off for the active spec still cannot match.
 
 Choose a **Suggestion method** on **Rules**. The default **Popup** explains the match. **Floating button glow** lights up the square button; **Switch icon** shows a separate button at the floating list's anchor. If the floating button is hidden, the popup is used instead.
 

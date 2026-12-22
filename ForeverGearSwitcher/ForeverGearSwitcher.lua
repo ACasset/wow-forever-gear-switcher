@@ -395,6 +395,17 @@ local function sanitizeRules()
             db.suggestChangesByRule[key] = modes[key]
         end
     end
+    local entryModes = type(db.entryModes) == "table" and db.entryModes or {}
+    db.entryModes = {}
+    for _, key in ipairs({ "biome", "zone", "target" }) do
+        local entries = {}
+        if type(entryModes[key]) == "table" then
+            for entry, mode in pairs(entryModes[key]) do
+                if validSetName(entry) and modeLabels[mode] then entries[entry] = mode end
+            end
+        end
+        db.entryModes[key] = entries
+    end
     local order, seen = {}, {}
     for _, key in ipairs(type(db.ruleOrder) == "table" and db.ruleOrder or {}) do
         if ruleByKey[key] and key ~= fallbackRule.key and not seen[key] then
@@ -432,8 +443,9 @@ end
 
 local function rememberLocations(zone, subzone)
     if validSetName(zone) then db.knownLocations[zone] = "Zone" end
-    if validSetName(subzone) and subzone ~= zone and not db.knownLocations[subzone] then
+    if validSetName(subzone) and subzone ~= zone and db.knownLocations[subzone] ~= "Zone" then
         db.knownLocations[subzone] = "Subzone"
+        if validSetName(zone) then db.locationParents[subzone] = zone end
     end
 end
 
@@ -463,12 +475,12 @@ local function findItemMatch(key, context)
             table.sort(itemIDs)
             if biomes then
                 for _, biome in ipairs(zoneData.biomes) do
-                    if biomes[biome.key] then
+                    if biomes[biome.key] and db.entryModes.biome[biome.key] ~= "ignore" then
                         for _, itemID in ipairs(itemIDs) do
                             local matchedBiomes = zoneData.biomeItems[itemID]
                             if matchedBiomes and matchedBiomes[biome.key] then
                                 return { name = name, context = context, item = matchedBiomes[biome.key],
-                                    biome = biome.label }
+                                    biome = biome.label, entry = biome.key }
                             end
                         end
                     end
@@ -504,14 +516,21 @@ local function setAssignment(sets, key, spec, name)
 end
 
 local function getZoneMatch(zone, spec)
+    local firstGroup, ignored
     for _, group in ipairs(locationGroups) do
-        local name = assignment(db.biomeSets, group.key, spec)
-        local location = name and groupLocation(zone, group.key)
+        local location = groupLocation(zone, group.key)
         if location then
-            return { name = name, context = location, biome = group.label }
+            if db.entryModes.zone[group.key] == "ignore" then
+                ignored = true
+            else
+                firstGroup = firstGroup or group.key
+                local name = assignment(db.biomeSets, group.key, spec)
+                if name then return { name = name, context = location, biome = group.label, entry = group.key } end
+            end
         end
     end
-    return itemMatch("zone", zone)
+    local match = (firstGroup or not ignored) and itemMatch("zone", zone)
+    if match then return { name = match.name, context = match.context, item = match.item, entry = firstGroup } end
 end
 
 local function getBiomeMatch(area, spec)
@@ -519,8 +538,8 @@ local function getBiomeMatch(area, spec)
     if biomes then
         for _, biome in ipairs(zoneData.biomes) do
             local name = biomes[biome.key] and assignment(db.biomeSets, biome.key, spec)
-            if name then
-                return { name = name, context = area, biome = biome.label }
+            if name and db.entryModes.biome[biome.key] ~= "ignore" then
+                return { name = name, context = area, biome = biome.label, entry = biome.key }
             end
         end
     end
@@ -534,10 +553,12 @@ local function matchRule(key, spec)
         return getBiomeMatch(currentArea(GetRealZoneText()), spec)
     elseif key == "target" then
         local creature = currentCreature()
-        if not creature then return end
+        if not creature or db.entryModes.target[creature] == "ignore" then return end
         local name = assignment(db.targetSets, creature, spec)
-        if name then return { name = name, context = creature } end
-        return itemMatch("target", creature)
+        if name then return { name = name, context = creature, entry = creature } end
+        local match = itemMatch("target", creature)
+        if match then match.entry = creature end
+        return match
     end
     local name = ruleSet(key, spec)
     if name and (key == fallbackRule.key or (key == "swimming" and IsSwimming())
@@ -632,13 +653,15 @@ local function equippedRule(name, match)
         if ruleEnabled(key, spec) then
             if key == "zone" or key == "biome" then
                 for _, biome in ipairs(key == "zone" and locationGroups or zoneData.biomes) do
-                    if assignment(db.biomeSets, biome.key, spec) == name then
+                    if db.entryModes[key][biome.key] ~= "ignore" and assignment(db.biomeSets, biome.key, spec) == name then
                         return ruleByKey[key].label .. ": " .. biome.label
                     end
                 end
             elseif key == "target" then
                 for creature in pairs(db.targetSets) do
-                    if assignment(db.targetSets, creature, spec) == name then return "Target: " .. creature end
+                    if db.entryModes.target[creature] ~= "ignore" and assignment(db.targetSets, creature, spec) == name then
+                        return "Target: " .. creature
+                    end
                 end
             elseif ruleSet(key, spec) == name then
                 return ruleLabel(key, spec)
@@ -859,14 +882,19 @@ local function acceptSuggestion(autoEquip)
     if not suggestion then return end
     local match = getTarget()
     if not match or match.name ~= suggestion.name or match.rule ~= suggestion.rule
-        or match.context ~= suggestion.context then
+        or match.context ~= suggestion.context or match.entry ~= suggestion.entry then
         lastTarget = nil
         setStatus("Suggestion expired because the current gear rule changed.")
         return
     end
     local equipped = equipSet(match.name, describeRule(match))
     if autoEquip and equipped then
-        db.suggestChangesByRule[match.rule] = false
+        local modes = db.entryModes[match.rule]
+        if modes and modes[match.entry] ~= nil then
+            modes[match.entry] = false
+        else
+            db.suggestChangesByRule[match.rule] = false
+        end
         refreshWindow()
     end
 end
@@ -888,7 +916,7 @@ end
 
 local function showSuggestion(match)
     local zone = GetRealZoneText()
-    pendingSuggestion = { name = match.name, context = match.context, rule = match.rule, zone = zone }
+    pendingSuggestion = { name = match.name, context = match.context, rule = match.rule, entry = match.entry, zone = zone }
     local method = floatingButton:IsShown() and db.suggestionMethod or "POPUP"
     if window and window:IsShown() then method = nil end
     setSuggestionVisual(method)
@@ -927,8 +955,8 @@ local function showSuggestion(match)
         autoEquip:SetScript("OnClick", function() acceptSuggestion(true) end)
         autoEquip:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText("Equip now and auto-equip future matches for this rule.")
-            GameTooltip:AddLine("Change this override on the Rules tab.", 1, 1, 1)
+            GameTooltip:SetText("Equip now and remember auto-equip for this match.")
+            GameTooltip:AddLine("Change this override in settings.", 1, 1, 1)
             GameTooltip:Show()
         end)
         autoEquip:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -957,6 +985,7 @@ local function applyTarget(match, reason, force)
         tostring(match and match.biome or ""),
         tostring(match and match.context or ""),
         tostring(match and match.spec or ""),
+        tostring(match and match.entry or ""),
     }, "\31")
     if pendingAuto ~= targetKey then
         pendingAuto = nil
@@ -996,7 +1025,9 @@ local function applyTarget(match, reason, force)
         setStatus("Active: " .. target)
         return
     end
-    local suggestChanges = db.suggestChangesByRule[match.rule]
+    local modes = db.entryModes[match.rule]
+    local suggestChanges = modes and modes[match.entry]
+    if suggestChanges == nil then suggestChanges = db.suggestChangesByRule[match.rule] end
     if suggestChanges == nil then
         suggestChanges = db.suggestChanges
     end
@@ -1500,6 +1531,10 @@ end
 local function refreshRuleRow(row, key, dual)
     local rule = ruleByKey[key]
     if rule.enabledKey then
+        for spec, button in ipairs(row.specToggles) do
+            button:SetShown(spec == 1 or dual)
+            button:SetText(db[rule.enabledKey][spec] and "Enabled" or "Off")
+        end
         row.mode:SetText(modeLabels[db.suggestChangesByRule[key]] or "Global behavior")
         return
     end
@@ -1540,10 +1575,6 @@ refreshWindow = function()
         refreshRuleRow(row, key, dual)
     end
     refreshRuleRow(window.fallbackRow, fallbackRule.key, dual)
-    local count = 0
-    for _ in pairs(db.biomeSets) do count = count + 1 end
-    for _ in pairs(db.targetSets) do count = count + 1 end
-    window.assignments:SetText("Edit assignments (" .. count .. ")")
     refreshStatus()
     if window:IsShown() and window.setsTab:IsShown() then
         refreshSetOrder(window.setsTab)
@@ -1891,10 +1922,21 @@ local function addRuleCells(row, key)
         row.cells[spec] = cell
     end
     if rule.enabledKey then
+        row.specToggles = {}
+        for spec, x in ipairs(ruleColumns) do
+            local toggle = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+            toggle:SetSize(76, 24)
+            toggle:SetPoint("LEFT", x, 0)
+            toggle:SetScript("OnClick", function()
+                setCellValue(key, spec, not getCellValue(key, spec))
+                ruleChanged()
+            end)
+            row.specToggles[spec] = toggle
+        end
         row.link = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-        row.link:SetSize(250, 24)
-        row.link:SetPoint("LEFT", ruleColumns[1], 0)
-        row.link:SetText("Edit " .. rule.label .. " assignments")
+        row.link:SetSize(88, 24)
+        row.link:SetPoint("LEFT", 360, 0)
+        row.link:SetText("Assignments")
         row.link:SetScript("OnClick", function()
             local assignments = window.assignmentsTab
             selectTab(assignments)
@@ -1988,15 +2030,6 @@ local function createRulesTab(frame)
     fallbackHint:SetPoint("TOPLEFT", 14, -top - 34)
     fallbackHint:SetText("Default gear applies when no rule above matches. None leaves that rule unused for the spec.")
 
-    frame.assignments = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-    frame.assignments:SetSize(172, 24)
-    frame.assignments:SetPoint("TOPLEFT", 12, -top - 60)
-    frame.assignments:SetScript("OnClick", function() selectTab(frame.assignmentsTab) end)
-    local assignmentsHint = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    assignmentsHint:SetPoint("LEFT", frame.assignments, "RIGHT", 10, 0)
-    assignmentsHint:SetWidth(410)
-    assignmentsHint:SetJustifyH("LEFT")
-    assignmentsHint:SetText("Choose sets for biomes, zone groups and target types. Each rule checks for matching items if no set is assigned.")
     return page
 end
 
@@ -2031,6 +2064,37 @@ local function createZoneRow(page, index, step)
     end)
     page.rows[index] = row
     return row
+end
+
+local function groupZoneRows(names, key, query)
+    local roots, children, indented = {}, {}, {}
+    local function matches(name) return name:lower():find(query, 1, true) end
+    for _, name in ipairs(names) do
+        local parent = db.locationParents[name] or zoneData.subzoneParents[name]
+        if validSetName(parent) and parent ~= name and db.knownLocations[name] ~= "Zone" then
+            if matches(name) or matches(parent) then
+                children[parent] = children[parent] or {}
+                children[parent][#children[parent] + 1] = name
+                indented[name] = true
+                roots[parent] = true
+            end
+        elseif matches(name) then
+            roots[name] = true
+        end
+    end
+    local sorted = {}
+    for name in pairs(roots) do sorted[#sorted + 1] = name end
+    table.sort(sorted)
+    local members, others = {}, {}
+    for _, name in ipairs(sorted) do
+        local list = children[name] or {}
+        local selected = isZoneInBiome(name, key)
+        for _, child in ipairs(list) do selected = selected or isZoneInBiome(child, key) end
+        local entries = selected and members or others
+        entries[#entries + 1] = name
+        for _, child in ipairs(list) do entries[#entries + 1] = child end
+    end
+    return members, others, indented
 end
 
 refreshBiomes = function(page, rebuild)
@@ -2073,10 +2137,9 @@ refreshBiomes = function(page, rebuild)
     for spec, dropdown in ipairs(page.setDropdowns) do
         dropdown:SetText(assignment(db.biomeSets, key, spec) or "None")
         dropdown:SetShown(spec == 1 or hasSecondarySpec())
-        page.specEnabled[spec]:SetShown(spec == 1 or hasSecondarySpec())
-        page.specEnabled[spec].label:SetShown(spec == 1 or hasSecondarySpec())
-        page.specEnabled[spec]:SetChecked(db[page.enabledKey][spec])
+        page.specHeaders[spec]:SetShown(spec == 1 or hasSecondarySpec())
     end
+    page.mode:SetText(modeLabels[db.entryModes[page.rule][key]] or "Rule behavior")
     local hasDefaults = terrainKeys[key] == true or zoneData.defaultLocationGroups[key] == true
     page.reset:SetShown(hasDefaults)
     page.reset:SetEnabled(hasDefaults and biomeHasOverrides(key) or false)
@@ -2090,7 +2153,7 @@ refreshBiomes = function(page, rebuild)
         local names, seen = {}, {}
         local query = (page.search:GetText() or ""):lower()
         local function addZone(name)
-            if validSetName(name) and not seen[name] and name:lower():find(query, 1, true) then
+            if validSetName(name) and not seen[name] and (page.groups or name:lower():find(query, 1, true)) then
                 names[#names + 1] = name
                 seen[name] = true
             end
@@ -2102,12 +2165,13 @@ refreshBiomes = function(page, rebuild)
             for name in pairs(source) do addZone(name) end
         end
         table.sort(names)
-        local entries, others = {}, {}
-        for _, name in ipairs(names) do
-            if isZoneInBiome(name, key) then
-                entries[#entries + 1] = name
-            else
-                others[#others + 1] = name
+        local entries, others, indented = {}, {}, {}
+        if page.groups then
+            entries, others, indented = groupZoneRows(names, key, query)
+        else
+            for _, name in ipairs(names) do
+                local list = isZoneInBiome(name, key) and entries or others
+                list[#list + 1] = name
             end
         end
         page.memberCount = #entries
@@ -2115,7 +2179,7 @@ refreshBiomes = function(page, rebuild)
         for _, name in ipairs(others) do
             entries[#entries + 1] = name
         end
-        page.entries, page.listKey = entries, key
+        page.entries, page.listKey, page.indented = entries, key, indented
         page.lastZone, page.lastSubzone = zone, subzone
         page.scroll:SetVerticalScroll(0)
     end
@@ -2123,13 +2187,17 @@ refreshBiomes = function(page, rebuild)
     local step = 20
     for index, name in ipairs(page.entries) do
         local row = page.rows[index] or createZoneRow(page, index, step)
+        local offset = page.indented[name] and 14 or 0
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", offset, -(index - 1) * step)
+        row:SetWidth(page.content:GetWidth() - offset)
         row.zone = name or nil
         row.check:SetShown(name ~= false)
         row.kind:SetShown(name ~= false)
         row:SetEnabled(name ~= false)
         if name then
             row.check:SetChecked(isZoneInBiome(name, key))
-            local kind = db.knownLocations[name] or (zoneData.subzones[name] and "Subzone")
+            local kind = (offset > 0 and "Subzone") or db.knownLocations[name] or (zoneData.subzones[name] and "Subzone")
                 or (zoneData.biomeZones[name] and "Zone") or "Unclassified"
             row.label:SetText(name)
             row.kind:SetText(kind)
@@ -2236,22 +2304,35 @@ local function createGroupEditor(page)
     return function() closeNameEditor(groupName) end
 end
 
-local function createAssignmentSpecControls(page, key, x, top)
-    page.enabledKey = ruleByKey[key].enabledKey
-    page.specEnabled = {}
-    for spec = 1, 2 do
-        local cellSpec = spec
-        local control = checkbox(page, x + (spec - 1) * 185, top, "Enable " .. specLabels[spec]:lower(), function(self)
-            db[page.enabledKey][cellSpec] = self:GetChecked() and true or false
-            ruleChanged()
-        end)
-        page.specEnabled[spec] = control
-    end
+local function assignmentHeader(page, label, x, top)
+    local header = page:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    header:SetPoint("TOPLEFT", x, -top)
+    header:SetText(label)
+    return header
+end
+
+local function createEntryMode(parent, width, rule, getEntry)
+    return createDropdown(parent, width, "Mode", function(menu)
+        local modes, entry = db.entryModes[rule], getEntry()
+        local function option(value)
+            menu:CreateRadio(modeLabels[value] or "Rule behavior", function() return modes[entry] == value end,
+                function()
+                    modes[entry] = value
+                    itemCache = {}
+                    ruleChanged()
+                end)
+        end
+        option(nil)
+        option(true)
+        option(false)
+        option("ignore")
+    end)
 end
 
 local function createLocationTab(frame, groups)
     local page = createTab(frame, groups and "Zones" or "Biomes")
     page.groups = groups
+    page.rule = groups and "zone" or "biome"
     createBiomeList(page)
     local closeEditor = groups and createGroupEditor(page)
     local divider = page:CreateTexture(nil, "ARTWORK")
@@ -2261,33 +2342,37 @@ local function createLocationTab(frame, groups)
     divider:SetColorTexture(accentColor[1], accentColor[2], accentColor[3], 0.5)
     page.heading = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     page.heading:SetPoint("TOPLEFT", 224, -10)
-    page.setDropdowns = {}
+    page.setDropdowns, page.specHeaders = {}, {}
     for spec = 1, 2 do
         local cellSpec = spec
+        local x = 224 + (spec - 1) * 185
+        page.specHeaders[spec] = assignmentHeader(page, specLabels[spec], x + 4, 36)
         local dropdown = createSetDropdown(page, 175,
             function() return assignment(db.biomeSets, page.selectedBiome, cellSpec) end,
             function(name) setAssignment(db.biomeSets, page.selectedBiome, cellSpec, name) end)
-        dropdown:SetPoint("TOPLEFT", 224 + (spec - 1) * 185, -36)
+        dropdown:SetPoint("TOPLEFT", x, -51)
         page.setDropdowns[spec] = dropdown
     end
-    createAssignmentSpecControls(page, groups and "zone" or "biome", 224, 62)
+    assignmentHeader(page, "Mode", 228, 86)
+    page.mode = createEntryMode(page, 175, page.rule, function() return page.selectedBiome end)
+    page.mode:SetPoint("TOPLEFT", 280, -80)
     page.hint = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    page.hint:SetPoint("TOPLEFT", 224, -92)
+    page.hint:SetPoint("TOPLEFT", 224, -112)
     page.hint:SetWidth(390)
     page.hint:SetJustifyH("LEFT")
     local searchLabel = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    searchLabel:SetPoint("TOPLEFT", 224, -119)
+    searchLabel:SetPoint("TOPLEFT", 224, -138)
     searchLabel:SetText("Search zones:")
     page.search = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
     page.search:SetSize(270, 24)
-    page.search:SetPoint("TOPLEFT", 310, -112)
+    page.search:SetPoint("TOPLEFT", 310, -131)
     page.search:SetAutoFocus(false)
     page.search:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
     page.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     page.search:SetScript("OnTextChanged", function() refreshBiomes(page, true) end)
-    addScrollList(page, 222, 142, 366, 40)
+    addScrollList(page, 222, 161, 366, 40)
     page.empty = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    page.empty:SetPoint("TOPLEFT", 224, -148)
+    page.empty:SetPoint("TOPLEFT", 224, -167)
     page.empty:SetText("No locations match your search.")
     page.reset = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
     page.reset:SetSize(200, 26)
@@ -2312,18 +2397,20 @@ local function createTargetRow(page, creature)
     row:SetSize(page.content:GetWidth(), 30)
     row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     row.label:SetPoint("LEFT", 6, 0)
-    row.label:SetWidth(184)
+    row.label:SetWidth(115)
     row.label:SetJustifyH("LEFT")
     row.label:SetWordWrap(false)
     row.label:SetText(creature)
     row.setDropdowns = {}
     for spec = 1, 2 do
         local cellSpec = spec
-        local dropdown = createSetDropdown(row, 175, function() return assignment(db.targetSets, creature, cellSpec) end,
+        local dropdown = createSetDropdown(row, 134, function() return assignment(db.targetSets, creature, cellSpec) end,
             function(name) setAssignment(db.targetSets, creature, cellSpec, name) end)
-        dropdown:SetPoint("LEFT", 190 + (spec - 1) * 185, 0)
+        dropdown:SetPoint("LEFT", 126 + (spec - 1) * 140, 0)
         row.setDropdowns[spec] = dropdown
     end
+    row.mode = createEntryMode(row, 164, "target", function() return creature end)
+    row.mode:SetPoint("LEFT", 406, 0)
     row.current = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.current:SetPoint("RIGHT", row.label, "RIGHT", 0, 0)
     row.current:SetText("|cff7fff7f*|r")
@@ -2343,14 +2430,11 @@ refreshTargets = function(page)
     for _, name in ipairs(zoneData.targetTypes) do add(name) end
     -- Clients without type IDs can return additional or localized names.
     for name in pairs(db.targetSets) do add(name) end
+    for name in pairs(db.entryModes.target) do add(name) end
     add(current)
     table.sort(names)
     page.current:SetText("Current target: " .. (current or "none"))
-    for spec, control in ipairs(page.specEnabled) do
-        control:SetShown(spec == 1 or hasSecondarySpec())
-        control.label:SetShown(spec == 1 or hasSecondarySpec())
-        control:SetChecked(db.targetEnabled[spec])
-    end
+    page.specHeaders[2]:SetShown(hasSecondarySpec())
     for index, name in ipairs(names) do
         local row = page.rows[name] or createTargetRow(page, name)
         row:ClearAllPoints()
@@ -2359,6 +2443,7 @@ refreshTargets = function(page)
             dropdown:SetText(assignment(db.targetSets, name, spec) or "None")
             dropdown:SetShown(spec == 1 or hasSecondarySpec())
         end
+        row.mode:SetText(modeLabels[db.entryModes.target[name]] or "Rule behavior")
         row.current:SetShown(name == current)
         row:Show()
     end
@@ -2388,8 +2473,12 @@ local function createAssignmentsTab(frame)
     local hint = target:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOPLEFT", 16, -36)
     hint:SetText("Choose a set for each creature type. None checks your quick sets for recognized items instead.")
-    createAssignmentSpecControls(target, "target", 200, 58)
-    addScrollList(target, 10, 86, 576, 10)
+    target.specHeaders = {
+        assignmentHeader(target, specLabels[1], 140, 62),
+        assignmentHeader(target, specLabels[2], 280, 62),
+    }
+    assignmentHeader(target, "Mode", 420, 62)
+    addScrollList(target, 10, 79, 576, 10)
     target:SetScript("OnShow", refreshTargets)
     page:SetScript("OnShow", function(self) selectTab(self.activePage or self.biomes) end)
     page:SetScript("OnHide", function(self) self.activePage:Hide() end)
@@ -2613,6 +2702,7 @@ events:SetScript("OnEvent", function(_, event, name, setID)
         migrateZones()
         db.customBiomes = type(db.customBiomes) == "table" and db.customBiomes or {}
         db.knownLocations = type(db.knownLocations) == "table" and db.knownLocations or {}
+        db.locationParents = type(db.locationParents) == "table" and db.locationParents or {}
         local previousSchema = type(db.schemaVersion) == "number" and db.schemaVersion or 0
         if previousSchema < 2 then
             migrateRuleColumns()
