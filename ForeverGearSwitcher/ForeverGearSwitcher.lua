@@ -27,7 +27,6 @@ local floatingButton
 local menuAnchor
 local setMenu
 local showSetMenu
-local itemCache = {}
 local quickSetButtons = {}
 local directions = {
     { key = "UPLEFT", label = "Upper left", point = "TOPLEFT", x = -1, y = 1 },
@@ -231,7 +230,6 @@ end
 local function setZoneInBiome(zone, key, enabled)
     editableBiomes(zone)[key] = enabled and true or nil
     cleanBiomeOverride(zone)
-    itemCache.biome = nil
 end
 
 local function biomeHasOverrides(key)
@@ -250,7 +248,6 @@ local function restoreBiome(key)
         override[key] = default and default[key] or nil
         cleanBiomeOverride(zone)
     end
-    itemCache.biome = nil
 end
 
 local function migrateZones()
@@ -505,7 +502,7 @@ local function currentTargetEntries()
             if not matched[entry] then entries[#entries + 1], matched[entry] = entry, true end
         end
     end
-    return entries, matched, creature
+    return entries, matched
 end
 
 local function orderedTargetEntries(extra)
@@ -526,54 +523,6 @@ local function orderedTargetEntries(extra)
     -- New classifications start after creature types, so saved precedence is unchanged.
     for _, name in ipairs(targetClasses) do names[#names + 1], available[name] = name, true end
     return assignmentOrder("targetOrder", names, available), available
-end
-
-local function findItemMatch(key, context)
-    local biomes = key == "biome" and getBiomes(context)
-    local items = key == "target" and zoneData.targetItems[context]
-    if biomes and not next(biomes) then
-        biomes = nil
-    end
-    if not biomes and not items then return end
-
-    local categories = biomes and orderedCategories(false)
-    for _, name in ipairs(getSetNames()) do
-        local id = C_EquipmentSet.GetEquipmentSetID(name)
-        if id then
-            local itemIDs = {}
-            for _, itemID in pairs(C_EquipmentSet.GetItemIDs(id) or {}) do
-                itemIDs[#itemIDs + 1] = itemID
-            end
-            table.sort(itemIDs)
-            if biomes then
-                for _, biome in ipairs(categories) do
-                    if biomes[biome.key] and db.entryModes.biome[biome.key] ~= "ignore" then
-                        for _, itemID in ipairs(itemIDs) do
-                            local matchedBiomes = zoneData.biomeItems[itemID]
-                            if matchedBiomes and matchedBiomes[biome.key] then
-                                return { name = name, context = context, item = matchedBiomes[biome.key],
-                                    biome = biome.label, entry = biome.key }
-                            end
-                        end
-                    end
-                end
-            else
-                for _, itemID in ipairs(itemIDs) do
-                    local itemName = items and items[itemID]
-                    if itemName then
-                        return { name = name, context = context, item = itemName }
-                    end
-                end
-            end
-        end
-    end
-end
-
-local function itemMatch(key, context)
-    if not itemCache[key] or itemCache[key].context ~= context then
-        itemCache[key] = { context = context, match = findItemMatch(key, context) }
-    end
-    return itemCache[key].match
 end
 
 -- Location groups use the whole zone as well as the subzone; terrain biomes use the current area.
@@ -605,7 +554,6 @@ local function getBiomeMatch(area, spec)
             end
         end
     end
-    return itemMatch("biome", area)
 end
 
 local function matchRule(key, spec)
@@ -614,17 +562,14 @@ local function matchRule(key, spec)
     elseif key == "biome" then
         return getBiomeMatch(currentArea(GetRealZoneText()), spec)
     elseif key == "target" then
-        local current, matched, creature = currentTargetEntries()
+        local current, matched = currentTargetEntries()
         if not next(current) then return end
         for _, entry in ipairs(orderedTargetEntries(current)) do
             local name = matched[entry] and db.entryModes.target[entry] ~= "ignore"
                 and assignment(db.targetSets, entry, spec)
             if name then return { name = name, context = entry, entry = entry } end
         end
-        if not creature or db.entryModes.target[creature] == "ignore" then return end
-        local match = itemMatch("target", creature)
-        if match then match.entry = creature end
-        return match
+        return
     end
     local name = ruleSet(key, spec)
     if name and (key == fallbackRule.key or (key == "swimming" and IsSwimming())
@@ -666,18 +611,12 @@ local function describeRule(match)
     if not match.context then
         return ruleLabel(match.rule, match.spec)
     end
-    local detail = matchLocation(match)
-    if match.item then
-        detail = match.item .. " for " .. detail
-    end
-    return ruleByKey[match.rule].label .. ": " .. detail
+    return ruleByKey[match.rule].label .. ": " .. matchLocation(match)
 end
 
 local function suggestionPrompt(match)
     local name = match.name
-    if match.item then
-        return name .. " contains " .. match.item .. ", recommended for " .. matchLocation(match) .. "."
-    elseif match.rule == "mounted" then
+    if match.rule == "mounted" then
         return "Equip " .. name .. " while mounted?"
     elseif match.rule == "swimming" then
         return "Equip " .. name .. " while swimming?"
@@ -1047,7 +986,6 @@ local function applyTarget(match, reason, force)
         tostring(target or ""),
         inCombat and "combat" or tostring(id or ""),
         tostring(match and match.rule or reason or ""),
-        tostring(match and match.item or ""),
         tostring(match and match.biome or ""),
         tostring(match and match.context or ""),
         tostring(match and match.spec or ""),
@@ -1828,7 +1766,6 @@ local function createDragRow(parent, list, orderKey, width, height)
         if from and to and from ~= to then
             table.insert(order, to, table.remove(order, from))
             categoryOrder[orderKey] = nil
-            itemCache = {}
             if orderKey == "setOrder" and setMenu and setMenu:IsShown() then showSetMenu() end
             refreshWindow()
             evaluate(false)
@@ -2441,7 +2378,6 @@ local function createEntryMode(parent, width, rule, getEntry)
             menu:CreateRadio(modeLabels[value] or "Rule behavior", function() return modes[entry] == value end,
                 function()
                     modes[entry] = value
-                    itemCache = {}
                     ruleChanged()
                 end)
         end
@@ -2915,7 +2851,6 @@ events:SetScript("OnEvent", function(_, event, name, setID)
                     end
                 end
             end
-            itemCache = {}
             if setMenu and setMenu:IsShown() then showSetMenu() end
         end
         refreshWindow()

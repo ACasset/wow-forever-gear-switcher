@@ -208,6 +208,12 @@ assert(not db.default and db.suggestChangesByRule.default == nil)
 assert(table.concat(db.ruleOrder, ",") == "zone,biome,swimming,mounted,target" and db.schemaVersion == 7)
 assert(db.biomeSets.custom[1] == "Travel" and not db.zone and db.zoneEnabled[1] and db.zoneEnabled[2])
 assert(not next(db.ruleSets.swimming) and not next(db.ruleSets.fallback))
+local gear = ForeverGearSwitcherButton
+equipped = 2
+events:fire("OnUpdate", 0.5)
+assert(equipped == 2 and suggestedTooltip(gear):find("No matching set"),
+    "An item in an unassigned set must not trigger a biome switch")
+db.biomeSets.desert, db.biomeSets.city, db.biomeSets.forest = { "Dunes" }, { "Travel" }, { "Forest" }
 events:fire("OnUpdate", 0.5)
 assert(equipped == 1)
 subzone = "Gadgetzan"
@@ -217,10 +223,9 @@ subzone = ""
 events:fire("OnUpdate", 0.5)
 assert(equipped == 1)
 
-local gear = ForeverGearSwitcherButton
 assert(gear.point[2] == Minimap and gear.border:IsShown() and gear.normal.mask and gear.pushed.mask)
 local equippedLine, suggestedLine = tooltipLines(gear)
-assert(equippedLine:find("Dunes") and equippedLine:find("The Desert Rose") and
+assert(equippedLine:find("Dunes") and equippedLine:find("Biomes:") and
     equippedLine:find("Tanaris (Desert)", 1, true))
 assert(suggestedLine:find("Dunes") and suggestedLine:find("already equipped"))
 gear:fire("OnDragStart")
@@ -341,13 +346,14 @@ local function zoneRow(name)
         if row.zone == name and row:IsShown() then return row end
     end
 end
-assert(editor.selectedBiome == "wasteland" and editor.heading.text == "Wasteland")
+assert(editor.selectedBiome == "desert" and editor.heading.text == "Desert")
 assert(biomeRow("wasteland").here:IsShown() and biomeRow("desert").here:IsShown())
 assert(not biomeRow("forest").here:IsShown() and not biomeRow("custom"))
+biomeRow("wasteland"):click()
 assert(editor.rows[1].check.checked and zoneRow("Tanaris").check.checked and zoneRow("Elwynn Forest").check.checked and not zoneRow("Ashenvale").check.checked)
 zoneRow("Tanaris").check:click(false)
 biomeRow("desert"):click()
-assert(editor.heading.text == "Desert" and editor.setDropdowns[1].text == "None")
+assert(editor.heading.text == "Desert" and editor.setDropdowns[1].text == "Dunes")
 zoneRow("Tanaris"):click()
 assert(not next(db.biomeOverrides.Tanaris) and ForeverGearSwitcherZoneData.biomeZones.Tanaris.desert)
 assert(equipped == 1 and suggestedTooltip(gear):find("No matching set"))
@@ -355,7 +361,7 @@ biomeRow("forest"):click()
 local tanaris = zoneRow("Tanaris")
 assert(not tanaris.check.checked and editor.rows[1].zone ~= "Tanaris")
 tanaris.check:click(true)
-assert(equipped == 2 and tooltipLines(gear):find("Rune of the Guard Captain"))
+assert(equipped == 2 and tooltipLines(gear):find("Biomes: Tanaris (Forest and Grassland)", 1, true))
 -- Restoring a biome only resets that biome's memberships.
 assert(editor.reset.enabled)
 editor.reset:click()
@@ -402,10 +408,10 @@ editor.tab:click()
 biomeRow("desert"):click()
 editor.setDropdowns[1]:click()
 choices.None()
-assert(equipped == 1 and not db.biomeSets.desert)
+assert(equipped == 2 and not db.biomeSets.desert and suggestedTooltip(gear):find("No matching set"))
 biomeRow("forest"):click()
 zoneRow("Tanaris").check:click(true)
-assert(equipped == 1)
+assert(equipped == 2)
 local order = settings.setsTab
 order.tab:click()
 checkTab(settings, order)
@@ -550,7 +556,11 @@ assert(not split.zoneEnabled[1] and split.biomeEnabled[1])
 assert(split.minimapMenu.direction == "RIGHT" and split.floatingMenu.direction == "UP")
 
 zone, equipped = "Tanaris", nil
-local suggestions = { enabled = true, suggestChanges = true, mounted = "Travel", swimming = "Forest" }
+local suggestions = {
+    schemaVersion = 7, enabled = true, suggestChanges = true,
+    ruleSets = { mounted = { "Travel" }, swimming = { "Forest" } },
+    biomeSets = { desert = { "Dunes" }, forest = { "Forest" } },
+}
 events = loadAddon(suggestions)
 events:fire("OnUpdate", 0.5)
 local popup = find("text", "Suggested gear change").parent
@@ -566,14 +576,16 @@ assert(not popup:IsShown() and not equipped)
 combat = false
 events:fire("OnEvent", "PLAYER_REGEN_ENABLED")
 assert(popup:IsShown() and popup.message.text:find("Travel") and not equipped)
-mounted = false
+mounted, suggestions.biomeSets.desert = false, nil
 events:fire("OnUpdate", 0.5)
 gear = ForeverGearSwitcherButton
+assert(not popup:IsShown() and suggestedTooltip(gear):find("No matching set"),
+    "An item in an unassigned set must not trigger a biome suggestion")
 gear:click("RightButton")
 settings = ForeverGearSwitcherWindow
 equippedLine, suggestedLine = tooltipLines(gear)
-assert(not popup:IsShown() and suggestedLine:find("Dunes") and suggestedLine:find("The Desert Rose"))
-assert(settings.status.text == "")
+assert(not popup:IsShown() and suggestedLine:find("No matching set"))
+assert(settings.status.text:find("No matching set"))
 assert(equippedLine:find("none of your saved sets"))
 settings.assignmentsTab.tab:click()
 mounted = true
@@ -676,8 +688,11 @@ assert(not next(suggestions.autoEquipSets) and suggestions.suggestChangesByRule.
     and settings.status.text:find("Could not equip Dunes"))
 
 -- Dismissing a suggestion lasts until the player leaves the main zone, without hiding other rules.
-zone, subzone, mounted, swimming, equipped, items[1] = "Tanaris", "", false, false, nil, 274648
-events = loadAddon({ enabled = true, suggestChanges = true, mounted = "Travel" })
+zone, subzone, mounted, swimming, equipped = "Tanaris", "", false, false, nil
+events = loadAddon({
+    schemaVersion = 7, enabled = true, suggestChanges = true, ruleSets = { mounted = { "Travel" } },
+    biomeSets = { desert = { "Dunes" }, city = { "Travel" }, forest = { "Forest" } },
+})
 events:fire("OnUpdate", 0.5)
 popup = find("text", "Suggested gear change").parent
 dismiss = find("text", "Dismiss")
@@ -813,7 +828,7 @@ mapGear:click("LeftButton")
 find("itemName", "Forest"):click()
 assert(equipped == 2 and not popup:IsShown())
 
--- A target's type can match an item or an explicit set. Target changes during combat are not replayed.
+-- Targets use assigned sets or fall through to Default gear. Combat does not replay old target changes.
 zone, equipped, items[1], items[2], specCount = "Nowhere", nil, 18465, 13209, 2
 local targets = { schemaVersion = 3, enabled = true, ruleSets = { fallback = { "Travel", "Dunes" } } }
 events = loadAddon(targets)
@@ -825,7 +840,8 @@ gear:click("RightButton")
 settings = ForeverGearSwitcherWindow
 settings.rows.target.specToggles[1]:click()
 settings.rows.target.link:click()
-assert(equipped == 1 and tooltipLines(gear):find("Royal Seal of Eldre'Thalas for Humanoid"))
+assert(equipped == 3 and tooltipLines(gear):find("Default gear"),
+    "An item in an unassigned set must not override configured gear for a target")
 assignments = settings.assignmentsTab
 assignments.target.tab:click()
 checkTab(assignments, assignments.target)
@@ -835,14 +851,17 @@ humanoid.setDropdowns[1]:click()
 -- A newly discovered, alphabetically earlier type must not redirect an open dropdown.
 creature = "Additional type"
 events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
-choices["|T3:16:16|t Travel"]()
+choices["|T1:16:16|t Dunes"]()
 creature = "Humanoid"
 events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
-assert(equipped == 3 and targets.targetSets.Humanoid[1] == "Travel" and tooltipLines(gear):find("Target: Humanoid"))
+assert(equipped == 1 and targets.targetSets.Humanoid[1] == "Dunes" and tooltipLines(gear):find("Target: Humanoid"))
 creature, creatureID = "Mort-vivant", 6
 events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
-assert(equipped == 2 and tooltipLines(gear):find("Seal of the Dawn for Undead"))
+assert(equipped == 3 and tooltipLines(gear):find("Default gear"))
 assert(not humanoid.current:IsShown() and assignments.target.rows.Undead.current:IsShown())
+assignments.target.rows.Undead.setDropdowns[1]:click()
+choices["|T2:16:16|t Forest"]()
+assert(equipped == 2 and tooltipLines(gear):find("Target: Undead"))
 combat = true
 events:fire("OnEvent", "PLAYER_REGEN_DISABLED")
 creature, creatureID = "Humanoid", nil
@@ -875,12 +894,15 @@ assert(suggestedTooltip(gear):find("No matching set"))
 equipped = nil
 events = loadAddon(targets)
 events:fire("OnEvent", "PLAYER_ENTERING_WORLD")
-assert(not equipped and targets.targetSets.Humanoid[1] == "Travel" and targets.targetEnabled[2])
-creature, specGroup, specCount, items[2] = nil, 1, 1, 19120
+assert(not equipped and targets.targetSets.Humanoid[1] == "Dunes" and targets.targetEnabled[2])
+creature, specGroup, specCount = nil, 1, 1
 
 -- Set notifications may arrive before the client reports the swap as complete.
-zone, mounted, equipped, items[1] = "Nowhere", false, nil, 209619
-events = loadAddon({ schemaVersion = 7, enabled = true, biomeSets = { battlegrounds = { "Dunes" } } })
+zone, mounted, equipped = "Nowhere", false, nil
+events = loadAddon({
+    schemaVersion = 7, enabled = true, biomeSets = { battlegrounds = { "Dunes" } },
+    ruleSets = { fallback = { "Forest" } },
+})
 events:fire("OnEvent", "PLAYER_ENTERING_WORLD")
 local attempts = 0
 C_EquipmentSet.UseEquipmentSet = function(id)
@@ -910,7 +932,6 @@ find("text", "Retry"):click()
 entryBurst()
 assert(attempts == 2 and ForeverGearSwitcherWindow.status.text:find("Could not equip Dunes"))
 C_EquipmentSet.UseEquipmentSet = useSet
-items[1] = nil
 ForeverGearSwitcherDB.biomeSets.battlegrounds = nil
 events:fire("OnEvent", "EQUIPMENT_SETS_CHANGED")
 assert(equipped == 2)
@@ -1290,10 +1311,10 @@ end
 
 do
     zone, subzone, creature, specGroup, equipped = "Tanaris", "", "Humanoid", 1, nil
-    items[1] = 18465
     local profile = {
         schemaVersion = 6, enabled = true, ruleOrder = { "target", "zone", "biome" },
         ruleSets = { fallback = { "PvP" } }, biomeSets = { desert = { "Dunes" }, user1 = { "Forest" } },
+        targetSets = { Humanoid = { "Dunes" } },
         customBiomes = { { key = "user1", label = "Test route" } }, biomeOverrides = { Tanaris = { desert = true, user1 = true } },
         suggestChangesByRule = { target = false, biome = true },
     }
