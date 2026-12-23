@@ -11,7 +11,7 @@ Copy the `ForeverGearSwitcher` folder into your Forever client's `Interface/AddO
 1. Create equipment sets in the game's Equipment Manager first.
 2. Type `/fgs` or right-click either gear button to open settings. On **Rules**, choose one set for **Swimming** and one for **Mounted**; each applies to both specs.
 3. Choose **Default gear** for each spec. The duplicate icon copies the primary value to the secondary column, which appears after you learn dual specialization.
-4. Use the **Zones**, **Biomes** or **Target** rule's assignment button, or click **Edit assignments**. Enable each rule for the desired specs and choose their sets. Choose how to handle suggestions, then enable automatic switching.
+4. On **Rules**, enable **Zones**, **Biomes**, or **Target** for the desired specs and use the rule's **Assignments** button to choose sets. Choose how to handle suggestions, then enable automatic switching.
 
 The top of settings and the gear button tooltips show the equipped and suggested sets and their reasons. Sets chosen from the quick list say so. For sets equipped elsewhere, the first enabled rule assigned to them is shown.
 
@@ -23,27 +23,29 @@ Equipment cannot be switched during combat. The addon applies the currently matc
 
 ## Quick gear button
 
-Use **Show minimap button** and **Show floating button** on **Quick sets** to show either, both, or neither. You can always reopen settings with `/fgs`. Drag the round button around the minimap. Middle-click the square floating button or use **Lock floating button** to unlock it, then drag its body to move it or its lower-right grip to resize it. Visibility, positions, and size are saved per character.
+Use **Show minimap button** and **Show floating button** on **Buttons** to show either, both, or neither. You can always reopen settings with `/fgs`. Drag the round button around the minimap. Middle-click the square floating button or use **Lock floating button** to unlock it, then drag its body to move it or its lower-right grip to resize it. Visibility, positions, and size are saved per character. A hidden button's settings are disabled until it is shown again.
 
-Left-click either button to toggle its quick list. On **Quick sets**, use **List anchor** to choose the side or corner where the first set appears, and **List flow** to choose the direction the remaining sets extend. Each button has its own grids, **List contents** (icons, names, or both), and **After equipping** (close the list or keep it open). The list can flip or wrap near screen edges. **Show set icons in set menus** on **Rules** controls the set dropdowns separately.
+Left-click either button to toggle its quick list. On **Buttons**, choose a **List anchor** and a **Row** or **Column** layout for each button. The example shows how the list grows away from the anchor; available screen space determines wrapping. Lists can flip near screen edges, and oversized lists can be scrolled with the mouse wheel (hold Shift to scroll sideways). Existing characters keep **Previous layout**, including their flow direction, until they choose a new layout. Each button also has its own **List contents** and **After equipping** options. **Show set icons in set menus** on **Rules** controls the set dropdowns separately.
 
-Click a set to equip it. Manual selection is unavailable in combat and is not queued. Drag sets to the insertion line on **Quick sets** to reorder them. This also changes which set wins for matching items, but doesn't reorder Blizzard's Equipment Manager.
+Click a set to equip it. Manual selection is unavailable in combat and is not queued. Drag sets to the insertion line on **Sets** to reorder them. This also changes which set wins for matching items, but doesn't reorder Blizzard's Equipment Manager.
 
 ## Biomes, zones & targets
 
-Each subtab controls a separate rule. Choose a set for each available spec and use the spec checkbox to enable or disable the rule. Within a rule, an assigned set takes priority. Otherwise the addon looks through quick sets in order for a recognized item. Disable the rule for a spec to skip both kinds of match.
+Each subtab controls a separate rule. Choose a set under **Primary spec** or **Secondary spec**. **Zones** only uses assigned sets; **Biomes** and **Target** can also look through quick sets for recognized items if no assignment matches. Set a rule to **Off** for a spec on **Rules** to skip it.
 
-- **Biomes** uses the first matching terrain biome with an assigned set. Recognized subzones such as Gadgetzan, and subzones you add to a biome, use their own biomes instead of their zone's.
-- **Zones** checks custom groups first, then **Alterac Valley**, **Battlegrounds**, and **Plaguelands and dungeons** (Eastern and Western Plaguelands, Scholomance, Stratholme, and Naxxramas). Selecting a whole zone covers its subzones. Zone items include battleground insignias and Argent Dawn trinkets.
-- **Target** matches the current target's creature type. Assign sets to types such as Humanoid or Undead. Recognized items include the Rogue's Royal Seal of Eldre'Thalas for Humanoids and Seal of the Dawn for Undead. With no target or no creature type, this rule is skipped.
+- **Biomes** uses the first matching terrain biome with an assigned set. Drag biome rows to change precedence. Recognized subzones such as Gadgetzan, and subzones you add to a biome, use their own biomes instead of their zone's.
+- **Zones** uses the first matching group with an assigned set. Drag groups to set precedence. Built-in groups include **Alterac Valley**, **Battlegrounds**, **Plaguelands and dungeons**, and **Caer Darrow**. Selecting a whole zone covers its subzones. If you previously relied on a recommendation from an insignia or other zone item, assign that set to a group.
+- **Target** matches the current target's creature type and classification. Assign sets to types such as Humanoid or Undead, or to **Elite**, **Rare**, **Rare elite** and **World boss**. A rare elite also matches Elite and Rare. When several rows match, the highest row with a set for the active spec wins; drag rows to change precedence. Classifications start below creature types, so existing choices keep winning until you reorder them. Without an assigned set, recognized items for the creature type are checked, such as the Rogue's Royal Seal of Eldre'Thalas for Humanoids and Seal of the Dawn for Undead. With no target, or no matching type or classification, this rule is skipped.
 
-Click **New location group**, type a name, and press Enter. Choose the sets for your specs, then check the zones or subzones it should cover. Use **Search zones** to filter by name. Rows label whole zones (including instances) and subzones separately; legacy names without a known type are marked **Unclassified**. The list includes locations from the [WoW Forever biome guide](https://wowforever.be/fr/guides/biomes/), Barrow Deeps, Hyjal Summit, and locations you visit. **Restore default zones** resets membership for the selected built-in entry.
+Click **New location group**, type a name, and press Enter. Choose the sets for your specs, then check the zones or subzones it should cover. Select a custom group to rename or remove it; removing it also clears its assignments. Use **Search zones** to filter by name. On **Zones**, known subzones appear indented under their parent, even when only the subzone is checked. Legacy names without a known type are marked **Unclassified**. The list includes locations from the [WoW Forever biome guide](https://wowforever.be/fr/guides/biomes/), Barrow Deeps, Hyjal Summit, and locations you visit. **Restore default zones** resets membership for the selected built-in entry.
 
 Names must match the client's zone text. The guide uses English names; the picker also includes your current zone and subzone and automatically imports previous zone names and comma-separated additions, including localized names. The catalogue in `ForeverGearSwitcher/ZoneData.lua` covers selected items, not every possible variant.
 
 ## Suggestions
 
-**Suggest set changes** sets the default behavior. Each rule can use **Global behavior**, **Override: suggest**, **Override: auto-equip**, or **Override: ignore**. Ignoring a rule skips it without clearing its settings. A checked set on **Quick sets** skips prompts across all eligible rules.
+**Suggest set changes** sets the default behavior. Each rule can use **Global behavior**, **Override: suggest**, **Override: auto-equip**, or **Override: ignore**. Ignoring a rule skips it without clearing its settings. A checked set on **Sets** skips prompts across all eligible rules.
+
+Each biome, location group, and target type also has a **Mode**. **Rule behavior** inherits its rule's setting; other choices override it for that entry, for both specs. An ignored rule or a rule that is off for the active spec still cannot match.
 
 Choose a **Suggestion method** on **Rules**. The default **Popup** explains the match. **Floating button glow** lights up the square button; **Switch icon** shows a separate button at the floating list's anchor. If the floating button is hidden, the popup is used instead.
 

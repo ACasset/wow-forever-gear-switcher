@@ -1,39 +1,3 @@
-local battlegroundInsignias = {
-    [18846] = "Insignia of the Horde",
-    [18849] = "Insignia of the Horde",
-    [18850] = "Insignia of the Horde",
-    [18854] = "Insignia of the Alliance",
-    [18856] = "Insignia of the Alliance",
-    [18857] = "Insignia of the Alliance",
-    [18858] = "Insignia of the Alliance",
-    [18859] = "Insignia of the Alliance",
-    [18862] = "Insignia of the Alliance",
-    [18863] = "Insignia of the Alliance",
-    [18864] = "Insignia of the Alliance",
-    [209611] = "Insignia of the Alliance",
-    [209612] = "Insignia of the Alliance",
-    [209613] = "Insignia of the Alliance",
-    [209614] = "Insignia of the Alliance",
-    [209615] = "Insignia of the Alliance",
-    [209616] = "Insignia of the Alliance",
-    [209617] = "Insignia of the Alliance",
-    [209618] = "Insignia of the Alliance",
-    [209619] = "Insignia of the Horde",
-    [209620] = "Insignia of the Horde",
-    [209621] = "Insignia of the Horde",
-    [209622] = "Insignia of the Horde",
-    [209623] = "Insignia of the Horde",
-    [209624] = "Insignia of the Horde",
-    [209625] = "Insignia of the Horde",
-    [209626] = "Insignia of the Horde",
-}
-
-local argentDawnItems = {
-    [12846] = "Argent Dawn Commission",
-    [13209] = "Seal of the Dawn",
-    [19812] = "Rune of the Dawn",
-}
-
 ForeverGearSwitcherZoneData = {
     -- Indexed by the creature type ID on clients that return it alongside the localized name.
     targetTypes = {
@@ -56,28 +20,30 @@ ForeverGearSwitcherZoneData = {
             [284231] = "Sayaad Charm",
         },
         Undead = {
-            [13209] = argentDawnItems[13209],
+            [13209] = "Seal of the Dawn",
             [14537] = "Corpselight Greaves",
-            [19812] = argentDawnItems[19812],
+            [19812] = "Rune of the Dawn",
             [23206] = "Mark of the Champion",
             [23207] = "Mark of the Champion",
         },
     },
-    battlegroundZones = {
-        ["Alterac Valley"] = true,
-        ["Arathi Basin"] = true,
-        ["Darkspear Islands"] = true,
-        ["Warsong Gulch"] = true,
-    },
-    battlegroundItems = battlegroundInsignias,
     -- Catalogue entries that are subzones, rather than zones or instances in their own right.
     subzones = {
         ["Blackrock Mountain"] = true,
         ["Booty Bay"] = true,
+        ["Caer Darrow"] = true,
         ["Everlook"] = true,
         ["Gadgetzan"] = true,
         ["Gates of Ahn'Qiraj"] = true,
         ["Thalanaar"] = true,
+    },
+    subzoneParents = {
+        ["Booty Bay"] = "Stranglethorn Vale",
+        ["Caer Darrow"] = "Western Plaguelands",
+        ["Everlook"] = "Winterspring",
+        ["Gadgetzan"] = "Tanaris",
+        ["Gates of Ahn'Qiraj"] = "Silithus",
+        ["Thalanaar"] = "Feralas",
     },
     -- https://wowforever.be/fr/guides/biomes/ (client spellings, including straight apostrophes)
     biomes = {
@@ -233,22 +199,6 @@ ForeverGearSwitcherZoneData = {
         [19287] = { city = "Darkmoon Card: Heroism" },
         [249470] = { volcanic = "Molten Heart of the Mountain" },
     },
-    zoneItems = {
-        ["Alterac Valley"] = {
-            [17691] = "Stormpike Insignia Rank 1",
-            [17900] = "Stormpike Insignia Rank 2",
-            [17901] = "Stormpike Insignia Rank 3",
-            [17902] = "Stormpike Insignia Rank 4",
-            [17903] = "Stormpike Insignia Rank 5",
-            [17904] = "Stormpike Insignia Rank 6",
-            [17690] = "Frostwolf Insignia Rank 1",
-            [17905] = "Frostwolf Insignia Rank 2",
-            [17906] = "Frostwolf Insignia Rank 3",
-            [17907] = "Frostwolf Insignia Rank 4",
-            [17908] = "Frostwolf Insignia Rank 5",
-            [17909] = "Frostwolf Insignia Rank 6",
-        },
-    },
 }
 
 local data = ForeverGearSwitcherZoneData
@@ -256,14 +206,15 @@ data.locationGroups = {
     { key = "alteracValley", label = "Alterac Valley" },
     { key = "battlegrounds", label = "Battlegrounds" },
     { key = "plaguelands", label = "Plaguelands and dungeons" },
+    { key = "caerDarrow", label = "Caer Darrow" },
 }
 data.defaultLocationGroups = {}
 for _, group in ipairs(data.locationGroups) do data.defaultLocationGroups[group.key] = true end
-for zone in pairs(data.battlegroundZones) do
+for _, zone in ipairs({ "Alterac Valley", "Arathi Basin", "Darkspear Islands", "Warsong Gulch" }) do
     data.biomeZones[zone].battlegrounds = true
 end
 data.biomeZones["Alterac Valley"].alteracValley = true
 for _, zone in ipairs({ "Eastern Plaguelands", "Western Plaguelands", "Scholomance", "Stratholme", "Naxxramas" }) do
     data.biomeZones[zone].plaguelands = true
-    data.zoneItems[zone] = argentDawnItems
 end
+data.biomeZones["Caer Darrow"] = { caerDarrow = true }

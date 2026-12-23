@@ -1,6 +1,18 @@
-## Unreleased
+## 2.0.0
 
-- New versions can be published automatically to CurseForge with the full changelog included.
+- **Zones** now switches only to sets you assign to a location group. It no longer guesses from battleground insignias or other zone items. Existing assignments are kept.
+- Add **Caer Darrow** as a built-in location group in Western Plaguelands.
+- Drag biome, location group and target rows to decide which assignment wins when more than one matches.
+- Assign sets to **Elite**, **Rare**, **Rare elite** and **World boss** targets. They start below creature types, so existing choices keep winning until you reorder them.
+- Rename or remove custom location groups. Renaming keeps their sets, mode, and locations.
+
+- Choose a row or column quick-list layout with an example, automatic wrapping and edge handling. Existing characters keep their previous layout until they choose a new one.
+- Find button controls on the new **Buttons** tab. Settings for hidden buttons are disabled, and the floating button's lock is alongside its other controls.
+- Reorder sets and manage per-set auto-equip on the separate **Sets** tab.
+- Scroll quick lists that are too large for the screen; hold Shift to scroll sideways.
+- Set a separate suggestion, auto-equip, or ignore mode for each biome, location group, and target type.
+- Zones now shows known subzones indented under their parent zones. Checking a subzone does not check the whole zone.
+- Assignment dropdowns are labeled by spec. Enable or disable each rule by spec on **Rules** and open its assignments from the same row.
 
 ## 1.5.1
 

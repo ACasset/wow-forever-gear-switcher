@@ -119,6 +119,7 @@ class PackageTest < Minitest::Test
       metadata = JSON.parse(args.find { |arg| arg.start_with?("metadata=") }.delete_prefix("metadata="))
       assert_equal "ForeverGearSwitcher-2.3.4.zip", metadata.fetch("displayName")
       assert_equal changelog, metadata.fetch("changelog")
+      assert_equal "release", metadata.fetch("releaseType")
       assert_equal [4, 5], metadata.fetch("gameVersions")
       entries = command(dir, "unzip", "-Z1", "ForeverGearSwitcher-2.3.4.zip").lines.map(&:strip)
       assert_includes entries, "ForeverGearSwitcher/ForeverGearSwitcher.toc"
