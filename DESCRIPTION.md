@@ -12,7 +12,7 @@ For manual installation, extract the `ForeverGearSwitcher` folder into your WoW 
 - Choose **Default gear** and separate **Biomes**, **Zones** and **Target** assignments for each spec
 - Hide the secondary spec column on characters without dual specialization
 - Assign sets to biomes, battlegrounds, Alterac Valley, the Plaguelands and associated dungeons, or your own location groups
-- Choose sets for target types such as Humanoid, Undead, Beast, Demon and Dragonkin
+- Choose sets for target types such as Humanoid, Undead, Beast, Demon and Dragonkin, or for Elite, Rare, Rare elite and World boss targets
 - Search locations by name and distinguish whole zones from subzones
 - Reorder rules and quick sets with a visible insertion line
 - Get suggestions in a popup, as a bright glow, or as a switch icon beside the floating button
@@ -21,7 +21,7 @@ For manual installation, extract the `ForeverGearSwitcher` folder into your WoW 
 - Choose where each quick list starts, its row or column layout, what it shows, and whether it stays open
 - Show or hide the round minimap button and square floating button independently, and move or resize the unlocked floating button
 - Find sets containing items suited to the current biome or target
-- Drag biomes and location groups to set their precedence; reorder creature types in the Target list
+- Drag biomes, location groups and target entries to decide which assignment wins when several match
 
 ## Quick Start
 
@@ -54,7 +54,7 @@ Left-click the glowing button or switch icon to **Equip** once. Shift-left-click
 
 - **Biomes** lets you assign terrain sets and choose which zones or subzones belong to each biome.
 - **Zones** includes **Alterac Valley**, **Battlegrounds**, **Plaguelands and dungeons**, and **Caer Darrow**. Click **New location group** to create your own. Select a group to assign a set and edit which zones or subzones it includes. Custom groups can also be renamed or removed. **Restore default zones** resets the selected built-in entry.
-- **Target** lets you pick a set for each creature type. Changing or clearing your target updates the match.
+- **Target** lets you pick a set for each creature type and for **Elite**, **Rare**, **Rare elite** and **World boss** targets. A target can match several rows, for example Humanoid and Elite; drag rows to choose which one wins. A rare elite also matches Elite and Rare. Changing or clearing your target updates the match.
 
 Choose a set for each available spec. **Zones** only uses the sets you assign; it no longer guesses from items such as battleground insignias. **Biomes** and **Target** can still match recognized items, such as Seal of the Dawn against Undead. Set a rule to **Off** for a spec on **Rules** to skip it. Known subzones in **Zones** appear under their parent zone, without automatically checking it.
 

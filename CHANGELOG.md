@@ -2,7 +2,8 @@
 
 - **Zones** now switches only to sets you assign to a location group. It no longer guesses from battleground insignias or other zone items. Existing assignments are kept.
 - Add **Caer Darrow** as a built-in location group in Western Plaguelands.
-- Drag biome and location group rows to decide which assignment wins when more than one matches. Drag creature types to reorder the Target list.
+- Drag biome, location group and target rows to decide which assignment wins when more than one matches.
+- Assign sets to **Elite**, **Rare**, **Rare elite** and **World boss** targets. They start below creature types, so existing choices keep winning until you reorder them.
 - Rename or remove custom location groups. Renaming keeps their sets, mode, and locations.
 
 - Choose a row or column quick-list layout with an example, automatic wrapping and edge handling. Existing characters keep their previous layout until they choose a new one.

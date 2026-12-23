@@ -1393,4 +1393,44 @@ do
     assert(profile.targetOrder[2] == "Undead" and profile.biomeOverrides["Caer Darrow"].caerDarrow)
 end
 
+-- Classifications overlap with creature types; the Target drag order decides which assignment wins.
+do
+    local classification = "rareelite"
+    UnitClassification = function(unit) assert(unit == "target"); return classification end
+    zone, subzone, creature, creatureID, specGroup, equipped = "Nowhere", "", "Humanoid", nil, 1, nil
+    local profile = { schemaVersion = 7, enabled = true, ruleOrder = { "target" },
+        targetSets = { Humanoid = { "Dunes" }, Rare = { "Forest" } }, targetOrder = { "Beast", "Humanoid" } }
+    events = loadAddon(profile)
+    events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
+    assert(equipped == 1)
+    local elite = profile.targetOrder
+    assert(elite[#elite] == "Rare" and elite[#elite - 1] == "Elite" and elite[#elite - 3] == "World boss")
+    ForeverGearSwitcherButton:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    local target = settings.assignmentsTab.target
+    settings.rows.target.link:click()
+    assert(target.current.text == "Current target: Humanoid, Rare elite, Elite, Rare")
+    assert(target.rows.Rare.current:IsShown() and target.rows.Elite.current:IsShown())
+    assert(not target.rows["World boss"].current:IsShown() and not target.rows.Beast.current:IsShown())
+    target.scroll.hovered = true
+    drag(target.rows.Rare, target.rows.Humanoid, true, target.dropMarker)
+    assert(equipped == 2 and settings.suggestedStatus.text:find("Target: Rare"))
+    target.rows.Rare.mode:click()
+    choices["Override: ignore"]()
+    assert(equipped == 1)
+    target.rows.Rare.mode:click()
+    choices["Rule behavior"]()
+    assert(equipped == 2)
+    classification = "normal"
+    events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
+    assert(equipped == 1 and not target.rows.Rare.current:IsShown())
+    classification, creature = "elite", nil
+    profile.targetSets.Elite = { "PvP" }
+    events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
+    assert(equipped == 3 and target.current.text == "Current target: Elite")
+    loadAddon(profile)
+    assert(profile.targetOrder[1] == "Beast" and profile.targetOrder[2] == "Rare")
+    UnitClassification, creature = nil, nil
+end
+
 print("Gear switcher scenarios passed")

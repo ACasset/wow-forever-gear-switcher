@@ -487,6 +487,47 @@ local function currentCreature()
     return zoneData.targetTypes[id] or validSetName(name)
 end
 
+-- Classifications can overlap with a creature type; a rare elite also counts as Elite and Rare.
+local targetClasses = { "World boss", "Rare elite", "Elite", "Rare" }
+local classificationEntries = {
+    worldboss = { "World boss" },
+    rareelite = { "Rare elite", "Elite", "Rare" },
+    elite = { "Elite" },
+    rare = { "Rare" },
+}
+
+local function currentTargetEntries()
+    local entries, matched = {}, {}
+    local creature = currentCreature()
+    if creature then entries[#entries + 1], matched[creature] = creature, true end
+    if type(UnitClassification) == "function" then
+        for _, entry in ipairs(classificationEntries[UnitClassification("target")] or {}) do
+            if not matched[entry] then entries[#entries + 1], matched[entry] = entry, true end
+        end
+    end
+    return entries, matched, creature
+end
+
+local function orderedTargetEntries(extra)
+    local names, available, classes = {}, {}, {}
+    for _, name in ipairs(targetClasses) do classes[name] = true end
+    local function add(name)
+        if validSetName(name) and not available[name] and not classes[name] then
+            names[#names + 1], available[name] = name, true
+        end
+    end
+    for _, name in ipairs(zoneData.targetTypes) do add(name) end
+    -- Clients without type IDs can return additional or localized names.
+    for name in pairs(db.targetSets) do add(name) end
+    for name in pairs(db.entryModes.target) do add(name) end
+    for _, name in ipairs(type(db.targetOrder) == "table" and db.targetOrder or {}) do add(name) end
+    for _, name in ipairs(extra or {}) do add(name) end
+    table.sort(names)
+    -- New classifications start after creature types, so saved precedence is unchanged.
+    for _, name in ipairs(targetClasses) do names[#names + 1], available[name] = name, true end
+    return assignmentOrder("targetOrder", names, available), available
+end
+
 local function findItemMatch(key, context)
     local biomes = key == "biome" and getBiomes(context)
     local items = key == "target" and zoneData.targetItems[context]
@@ -573,10 +614,14 @@ local function matchRule(key, spec)
     elseif key == "biome" then
         return getBiomeMatch(currentArea(GetRealZoneText()), spec)
     elseif key == "target" then
-        local creature = currentCreature()
+        local current, matched, creature = currentTargetEntries()
+        if not next(current) then return end
+        for _, entry in ipairs(orderedTargetEntries(current)) do
+            local name = matched[entry] and db.entryModes.target[entry] ~= "ignore"
+                and assignment(db.targetSets, entry, spec)
+            if name then return { name = name, context = entry, entry = entry } end
+        end
         if not creature or db.entryModes.target[creature] == "ignore" then return end
-        local name = assignment(db.targetSets, creature, spec)
-        if name then return { name = name, context = creature, entry = creature } end
         local match = itemMatch("target", creature)
         if match then match.entry = creature end
         return match
@@ -637,7 +682,7 @@ local function suggestionPrompt(match)
     elseif match.rule == "swimming" then
         return "Equip " .. name .. " while swimming?"
     elseif match.rule == "target" then
-        return "Your target is " .. match.context .. ". Equip " .. name .. "?"
+        return "Your target matches " .. match.context .. ". Equip " .. name .. "?"
     elseif match.context then
         return "Equip " .. name .. " in " .. matchLocation(match) .. "?"
     elseif hasSecondarySpec() then
@@ -2497,26 +2542,11 @@ local function createTargetRow(page, creature)
 end
 
 refreshTargets = function(page)
-    local current = currentCreature()
-    local names, seen = {}, {}
-    local function add(name)
-        if name and not seen[name] then
-            names[#names + 1] = name
-            seen[name] = true
-        end
-    end
-    for _, name in ipairs(zoneData.targetTypes) do add(name) end
-    -- Clients without type IDs can return additional or localized names.
-    for name in pairs(db.targetSets) do add(name) end
-    for name in pairs(db.entryModes.target) do add(name) end
-    for _, name in ipairs(type(db.targetOrder) == "table" and db.targetOrder or {}) do
-        if validSetName(name) then add(name) end
-    end
-    add(current)
-    table.sort(names)
-    page.current:SetText("Current target: " .. (current or "none"))
+    local current, matched = currentTargetEntries()
+    local names, seen = orderedTargetEntries(current)
+    page.current:SetText("Current target: " .. (next(current) and table.concat(current, ", ") or "none"))
     page.specHeaders[2]:SetShown(hasSecondarySpec())
-    for index, name in ipairs(assignmentOrder("targetOrder", names, seen)) do
+    for index, name in ipairs(names) do
         local row = page.rows[name] or createTargetRow(page, name)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 0, -(index - 1) * 30)
@@ -2525,7 +2555,7 @@ refreshTargets = function(page)
             dropdown:SetShown(spec == 1 or hasSecondarySpec())
         end
         row.mode:SetText(modeLabels[db.entryModes.target[name]] or "Rule behavior")
-        row.current:SetShown(name == current)
+        row.current:SetShown(matched[name] == true)
         row:Show()
     end
     for name, row in pairs(page.rows) do
@@ -2553,7 +2583,7 @@ local function createAssignmentsTab(frame)
     target.current:SetPoint("TOPLEFT", 16, -14)
     local hint = target:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOPLEFT", 16, -36)
-    hint:SetText("Drag creature types to reorder. With no set assigned, match recognized items.")
+    hint:SetText("Drag rows to set precedence; the first matching row with a set wins. Otherwise, items are checked.")
     target.specHeaders = {
         assignmentHeader(target, specLabels[1], 140, 62),
         assignmentHeader(target, specLabels[2], 280, 62),
