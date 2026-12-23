@@ -31,13 +31,13 @@ Click a set to equip it. Manual selection is unavailable in combat and is not qu
 
 ## Biomes, zones & targets
 
-Each subtab controls a separate rule. Choose a set under **Primary spec** or **Secondary spec**. Within a rule, an assigned set takes priority. Otherwise the addon looks through quick sets in order for a recognized item. Set the rule to **Off** for a spec on **Rules** to skip both kinds of match.
+Each subtab controls a separate rule. Choose a set under **Primary spec** or **Secondary spec**. **Zones** only uses assigned sets; **Biomes** and **Target** can also look through quick sets for recognized items if no assignment matches. Set a rule to **Off** for a spec on **Rules** to skip it.
 
-- **Biomes** uses the first matching terrain biome with an assigned set. Recognized subzones such as Gadgetzan, and subzones you add to a biome, use their own biomes instead of their zone's.
-- **Zones** checks custom groups first, then **Alterac Valley**, **Battlegrounds**, and **Plaguelands and dungeons** (Eastern and Western Plaguelands, Scholomance, Stratholme, and Naxxramas). Selecting a whole zone covers its subzones. Zone items include battleground insignias and Argent Dawn trinkets.
-- **Target** matches the current target's creature type. Assign sets to types such as Humanoid or Undead. Recognized items include the Rogue's Royal Seal of Eldre'Thalas for Humanoids and Seal of the Dawn for Undead. With no target or no creature type, this rule is skipped.
+- **Biomes** uses the first matching terrain biome with an assigned set. Drag biome rows to change precedence. Recognized subzones such as Gadgetzan, and subzones you add to a biome, use their own biomes instead of their zone's.
+- **Zones** uses the first matching group with an assigned set. Drag groups to set precedence. Built-in groups include **Alterac Valley**, **Battlegrounds**, **Plaguelands and dungeons**, and **Caer Darrow**. Selecting a whole zone covers its subzones. If you previously relied on a recommendation from an insignia or other zone item, assign that set to a group.
+- **Target** matches the current target's creature type. Assign sets to types such as Humanoid or Undead. Recognized items include the Rogue's Royal Seal of Eldre'Thalas for Humanoids and Seal of the Dawn for Undead. With no target or no creature type, this rule is skipped. Drag creature types to change their display order.
 
-Click **New location group**, type a name, and press Enter. Choose the sets for your specs, then check the zones or subzones it should cover. Use **Search zones** to filter by name. On **Zones**, known subzones appear indented under their parent, even when only the subzone is checked. Legacy names without a known type are marked **Unclassified**. The list includes locations from the [WoW Forever biome guide](https://wowforever.be/fr/guides/biomes/), Barrow Deeps, Hyjal Summit, and locations you visit. **Restore default zones** resets membership for the selected built-in entry.
+Click **New location group**, type a name, and press Enter. Choose the sets for your specs, then check the zones or subzones it should cover. Select a custom group to rename or remove it; removing it also clears its assignments. Use **Search zones** to filter by name. On **Zones**, known subzones appear indented under their parent, even when only the subzone is checked. Legacy names without a known type are marked **Unclassified**. The list includes locations from the [WoW Forever biome guide](https://wowforever.be/fr/guides/biomes/), Barrow Deeps, Hyjal Summit, and locations you visit. **Restore default zones** resets membership for the selected built-in entry.
 
 Names must match the client's zone text. The guide uses English names; the picker also includes your current zone and subzone and automatically imports previous zone names and comma-separated additions, including localized names. The catalogue in `ForeverGearSwitcher/ZoneData.lua` covers selected items, not every possible variant.
 
@@ -61,7 +61,7 @@ Run `lua5.1 tests/gear_switcher.lua` from the repository root to exercise the ad
 
 ## Releases
 
-The **Release addon** workflow runs automatically when `main` is updated, including after a pull request merges. For a new release, update `## Version` in `ForeverGearSwitcher/ForeverGearSwitcher.toc` and add a matching `## <version>` heading with release notes in `CHANGELOG.md`. Use `major.minor.patch-beta.N` for a beta; the workflow marks its CurseForge upload as beta. The workflow creates the version tag if needed, packages that tag, and publishes it to CurseForge if configured. If the tag already points to a different commit, the workflow packages the existing tag without republishing it.
+The **Release addon** workflow runs automatically when `main` is updated, including after a pull request merges. For a new release, update `## Version` in `ForeverGearSwitcher/ForeverGearSwitcher.toc` and add a matching `## <version>` heading with release notes in `CHANGELOG.md`. The workflow creates the version tag if needed, packages that tag, and publishes it to CurseForge if configured. If the tag already points to a different commit, the workflow packages the existing tag without republishing it.
 
 You can still push a tag manually to build a GitHub artifact without publishing to CurseForge:
 
@@ -76,7 +76,7 @@ Download `ForeverGearSwitcher-<tag>` from the workflow run's artifacts. Its ZIP 
 
 To start a release manually, open **Actions → Release addon → Run workflow**, then choose a branch or tag and fill in these inputs:
 
-- **version**: A `major.minor.patch` or `major.minor.patch-beta.N` version. Leave it empty to use the TOC version from the selected ref.
+- **version**: A `major.minor.patch` version. Leave it empty to use the TOC version from the selected ref.
 - **create_tag** (on by default): Creates the version tag at the selected commit. The version must match that commit's TOC. The run fails if the tag already exists at another commit. If the tag already exists at the selected commit, the run continues without changing it. When this option is off, the run packages the existing tag instead and fails if the tag is missing.
 - **deploy_curseforge** (off by default): Uploads the package to CurseForge. If CurseForge publishing is not configured, the run fails.
 

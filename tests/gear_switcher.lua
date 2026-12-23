@@ -121,6 +121,7 @@ MenuUtil = {
         choices = {}
         populate(owner, {
             CreateTitle = noop,
+            CreateButton = function(_, name, select) choices[name] = select end,
             CreateRadio = function(_, name, _, select) choices[name] = select end,
         })
     end,
@@ -204,7 +205,7 @@ assert(db.biomeOverrides["Old Zone"].forest and db.biomeOverrides["Old Zone"].wa
 assert(db.biomeOverrides["Elwynn Forest"].forest and db.biomeOverrides["Elwynn Forest"].wasteland)
 assert(not db.zoneName and not db.forestZones and not db.wastelandZones)
 assert(not db.default and db.suggestChangesByRule.default == nil)
-assert(table.concat(db.ruleOrder, ",") == "zone,biome,swimming,mounted,target" and db.schemaVersion == 6)
+assert(table.concat(db.ruleOrder, ",") == "zone,biome,swimming,mounted,target" and db.schemaVersion == 7)
 assert(db.biomeSets.custom[1] == "Travel" and not db.zone and db.zoneEnabled[1] and db.zoneEnabled[2])
 assert(not next(db.ruleSets.swimming) and not next(db.ruleSets.fallback))
 events:fire("OnUpdate", 0.5)
@@ -430,7 +431,7 @@ assert(db.buttonSize == 56 and ForeverGearSwitcherFloatingButton:GetWidth() == 5
 local fresh = {}
 loadAddon(fresh)
 assert(ForeverGearSwitcherButton.parent == Minimap and not next(fresh.biomeOverrides) and not fresh.minimapMenu.keepOpen)
-assert(fresh.schemaVersion == 6 and table.concat(fresh.ruleOrder, ",") == "swimming,mounted,zone,biome,target")
+assert(fresh.schemaVersion == 7 and table.concat(fresh.ruleOrder, ",") == "swimming,mounted,zone,biome,target")
 assert(fresh.minimapMenu.layout == "ROW" and fresh.floatingMenu.layout == "ROW")
 assert(fresh.zoneEnabled[1] and fresh.biomeEnabled[2] and fresh.targetEnabled[1] and not next(fresh.biomeSets))
 assert(not next(fresh.customBiomes) and ForeverGearSwitcherButton:IsShown() and not ForeverGearSwitcherFloatingButton:IsShown())
@@ -613,9 +614,13 @@ equip:click()
 assert(not popup:IsShown() and equipped == 3 and not next(suggestions.autoEquipSets))
 
 mounted, zone, items[1] = false, "Alterac Valley", 17691
+suggestions.biomeEnabled[1] = false
+events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
+assert(not popup:IsShown() and equipped == 3)
+suggestions.biomeSets.alteracValley = { "Dunes" }
 events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
 equippedLine, suggestedLine = tooltipLines(gear)
-assert(popup:IsShown() and suggestedLine:find("Stormpike Insignia Rank 1") and equippedLine:find("Travel|r - Mounted", 1, true))
+assert(popup:IsShown() and suggestedLine:find("Zones: Alterac Valley") and equippedLine:find("Travel|r - Mounted", 1, true))
 local autoEquip = find("text", "Auto-equip")
 mounted = true
 autoEquip:click()
@@ -626,6 +631,7 @@ autoEquip:click()
 assert(not popup:IsShown() and equipped == 1 and suggestions.suggestChangesByRule.zone == false)
 assert(not next(suggestions.autoEquipSets))
 zone = "Elwynn Forest"
+suggestions.biomeEnabled[1] = true
 events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
 assert(popup:IsShown() and popup.message.text:find("Forest") and equipped == 1)
 equip:click()
@@ -874,7 +880,7 @@ creature, specGroup, specCount, items[2] = nil, 1, 1, 19120
 
 -- Set notifications may arrive before the client reports the swap as complete.
 zone, mounted, equipped, items[1] = "Nowhere", false, nil, 209619
-events = loadAddon({ enabled = true })
+events = loadAddon({ schemaVersion = 7, enabled = true, biomeSets = { battlegrounds = { "Dunes" } } })
 events:fire("OnEvent", "PLAYER_ENTERING_WORLD")
 local attempts = 0
 C_EquipmentSet.UseEquipmentSet = function(id)
@@ -894,7 +900,7 @@ local function entryBurst()
     end
 end
 entryBurst()
-assert(attempts == 1 and suggestedTooltip(ForeverGearSwitcherButton):find("Insignia of the Horde"))
+assert(attempts == 1 and suggestedTooltip(ForeverGearSwitcherButton):find("Battlegrounds"))
 C_EquipmentSet.UseEquipmentSet = function()
     attempts = attempts + 1
     return false
@@ -905,6 +911,7 @@ entryBurst()
 assert(attempts == 2 and ForeverGearSwitcherWindow.status.text:find("Could not equip Dunes"))
 C_EquipmentSet.UseEquipmentSet = useSet
 items[1] = nil
+ForeverGearSwitcherDB.biomeSets.battlegrounds = nil
 events:fire("OnEvent", "EQUIPMENT_SETS_CHANGED")
 assert(equipped == 2)
 
@@ -1326,6 +1333,64 @@ do
     loadAddon(profile)
     assert(profile.entryModes.target.Humanoid == "ignore" and profile.entryModes.zone.user1 == "ignore")
     assert(profile.suggestChangesByRule.target == false and profile.suggestChangesByRule.biome == true)
+end
+
+do
+    zone, subzone, creature, specGroup, equipped = "Western Plaguelands", "Caer Darrow", nil, 1, nil
+    local profile = {
+        schemaVersion = 6, enabled = true, ruleOrder = { "zone", "biome" },
+        biomeSets = { plaguelands = { "Forest" }, forest = { "Forest" }, desert = { "Dunes" }, user2 = { "PvP" } },
+        biomeOverrides = { ["Caer Darrow"] = { forest = true, desert = true, user2 = true } },
+        customBiomes = { { key = "user2", label = "My group" } },
+        entryModes = { zone = { user2 = false } },
+    }
+    events = loadAddon(profile)
+    gear = ForeverGearSwitcherButton
+    gear:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    settings.rows.zone.link:click()
+    editor = settings.assignmentsTab.zones
+    local caerDarrow = biomeRow("caerDarrow")
+    caerDarrow:click()
+    assert(zoneRow("Caer Darrow").check:GetChecked() and not zoneRow("Western Plaguelands").check:GetChecked())
+    assert(editor.setDropdowns[1].text == "None" and not editor.removeGroup:IsShown())
+    editor.setDropdowns[1]:click()
+    choices["|T1:16:16|t Dunes"]()
+    assert(equipped == 3)
+    editor.biomeList.scroll.hovered = true
+    drag(caerDarrow, biomeRow("user2"), true, editor.biomeList.dropMarker)
+    assert(equipped == 1 and profile.zoneOrder[1] == "caerDarrow")
+    biomeRow("user2"):click()
+    editor.editGroup:click()
+    local input
+    for _, widget in ipairs(frames) do
+        if widget.parent == editor and widget.scripts.OnEnterPressed and widget.text == "My group" then input = widget end
+    end
+    input:SetText("Renamed route")
+    input:fire("OnEnterPressed")
+    assert(profile.customBiomes[1].label == "Renamed route" and profile.biomeSets.user2[1] == "PvP")
+    assert(profile.biomeOverrides["Caer Darrow"].user2 and profile.entryModes.zone.user2 == false)
+    editor.removeGroup:click()
+    choices["Remove Renamed route"]()
+    assert(#profile.customBiomes == 0 and not profile.biomeSets.user2 and profile.entryModes.zone.user2 == nil)
+    assert(not profile.biomeOverrides["Caer Darrow"].user2 and not biomeRow("user2"))
+    assert(profile.zoneOrder[2] == "alteracValley")
+
+    settings.rows.zone.specToggles[1]:click()
+    settings.assignmentsTab.biomes.tab:click()
+    editor = settings.assignmentsTab.biomes
+    assert(equipped == 2)
+    editor.biomeList.scroll.hovered = true
+    drag(biomeRow("desert"), biomeRow("forest"), true, editor.biomeList.dropMarker)
+    assert(equipped == 1 and profile.biomeOrder[1] == "desert")
+    local target = settings.assignmentsTab.target
+    target.tab:click()
+    target.scroll.hovered = true
+    drag(target.rows.Undead, target.rows.Beast, true, target.dropMarker)
+    assert(profile.targetOrder[2] == "Undead" and profile.targetOrder[3] == "Beast")
+    loadAddon(profile)
+    assert(profile.biomeOrder[1] == "desert" and profile.zoneOrder[1] == "caerDarrow")
+    assert(profile.targetOrder[2] == "Undead" and profile.biomeOverrides["Caer Darrow"].caerDarrow)
 end
 
 print("Gear switcher scenarios passed")

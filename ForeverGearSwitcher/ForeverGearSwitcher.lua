@@ -45,7 +45,7 @@ local displayLabels = { ICONS = "Icons only", NAMES = "Names only", BOTH = "Icon
 local suggestionLabels = { POPUP = "Popup", GLOW = "Floating button glow", SWITCH = "Switch icon" }
 local modeLabels = { [true] = "Override: suggest", [false] = "Override: auto-equip", ignore = "Override: ignore" }
 local gearTexture = "Interface/PaperDollInfoFrame/UI-GearManager-Button"
-local schemaVersion = 6
+local schemaVersion = 7
 local layoutLabels = { LEGACY = "Previous layout", ROW = "Row", COLUMN = "Column" }
 local minimapOffset = 8
 local switchGap = 3
@@ -70,6 +70,7 @@ local specLabels = { "Primary spec", "Secondary spec" }
 
 local zoneData = ForeverGearSwitcherZoneData
 local biomeEntries, locationGroups = {}, {}
+local categoryOrder = {}
 local terrainKeys = {}
 for _, biome in ipairs(zoneData.biomes) do
     terrainKeys[biome.key] = true
@@ -77,6 +78,7 @@ end
 
 local function rebuildBiomeEntries()
     biomeEntries, locationGroups = {}, {}
+    categoryOrder = {}
     for _, group in ipairs({ db.customBiomes, zoneData.locationGroups }) do
         for _, entry in ipairs(group) do
             locationGroups[#locationGroups + 1] = entry
@@ -101,6 +103,35 @@ local function validSetName(value)
     if type(value) == "string" and value ~= "" then
         return value
     end
+end
+
+local function assignmentOrder(field, defaults, available)
+    local order, seen = {}, {}
+    local function add(key)
+        if available[key] and not seen[key] then
+            order[#order + 1], seen[key] = key, true
+        end
+    end
+    local saved = db[field]
+    for _, key in ipairs(type(saved) == "table" and saved or {}) do add(key) end
+    for _, key in ipairs(defaults) do add(key) end
+    db[field] = order
+    return order
+end
+
+local function orderedCategories(groups)
+    local field = groups and "zoneOrder" or "biomeOrder"
+    if categoryOrder[field] then return categoryOrder[field] end
+    local defaults, available = {}, {}
+    for _, entry in ipairs(groups and locationGroups or zoneData.biomes) do
+        defaults[#defaults + 1], available[entry.key] = entry.key, entry
+    end
+    local entries = {}
+    for _, key in ipairs(assignmentOrder(field, defaults, available)) do
+        entries[#entries + 1] = available[key]
+    end
+    categoryOrder[field] = entries
+    return entries
 end
 
 local function getActiveTalentGroup()
@@ -425,9 +456,10 @@ end
 local function currentArea(zone)
     local subzone = GetSubZoneText()
     if validSetName(subzone) and subzone ~= zone then
-        if zoneData.biomeZones[subzone] then return subzone end
-        for key in pairs(db.biomeOverrides[subzone] or {}) do
-            if terrainKeys[key] then return subzone end
+        for _, locations in ipairs({ db.biomeOverrides, zoneData.biomeZones }) do
+            for key in pairs(locations[subzone] or {}) do
+                if terrainKeys[key] then return subzone end
+            end
         end
     end
     return zone
@@ -457,14 +489,13 @@ end
 
 local function findItemMatch(key, context)
     local biomes = key == "biome" and getBiomes(context)
-    local items = (key == "zone" and zoneData.zoneItems[context])
-        or (key == "target" and zoneData.targetItems[context])
-    local battleground = key == "zone" and zoneData.battlegroundZones[context] and zoneData.battlegroundItems
+    local items = key == "target" and zoneData.targetItems[context]
     if biomes and not next(biomes) then
         biomes = nil
     end
-    if not biomes and not items and not battleground then return end
+    if not biomes and not items then return end
 
+    local categories = biomes and orderedCategories(false)
     for _, name in ipairs(getSetNames()) do
         local id = C_EquipmentSet.GetEquipmentSetID(name)
         if id then
@@ -474,7 +505,7 @@ local function findItemMatch(key, context)
             end
             table.sort(itemIDs)
             if biomes then
-                for _, biome in ipairs(zoneData.biomes) do
+                for _, biome in ipairs(categories) do
                     if biomes[biome.key] and db.entryModes.biome[biome.key] ~= "ignore" then
                         for _, itemID in ipairs(itemIDs) do
                             local matchedBiomes = zoneData.biomeItems[itemID]
@@ -487,7 +518,7 @@ local function findItemMatch(key, context)
                 end
             else
                 for _, itemID in ipairs(itemIDs) do
-                    local itemName = (items and items[itemID]) or (battleground and battleground[itemID])
+                    local itemName = items and items[itemID]
                     if itemName then
                         return { name = name, context = context, item = itemName }
                     end
@@ -516,27 +547,17 @@ local function setAssignment(sets, key, spec, name)
 end
 
 local function getZoneMatch(zone, spec)
-    local firstGroup, ignored
-    for _, group in ipairs(locationGroups) do
-        local location = groupLocation(zone, group.key)
-        if location then
-            if db.entryModes.zone[group.key] == "ignore" then
-                ignored = true
-            else
-                firstGroup = firstGroup or group.key
-                local name = assignment(db.biomeSets, group.key, spec)
-                if name then return { name = name, context = location, biome = group.label, entry = group.key } end
-            end
-        end
+    for _, group in ipairs(orderedCategories(true)) do
+        local name = assignment(db.biomeSets, group.key, spec)
+        local location = name and db.entryModes.zone[group.key] ~= "ignore" and groupLocation(zone, group.key)
+        if location then return { name = name, context = location, biome = group.label, entry = group.key } end
     end
-    local match = (firstGroup or not ignored) and itemMatch("zone", zone)
-    if match then return { name = match.name, context = match.context, item = match.item, entry = firstGroup } end
 end
 
 local function getBiomeMatch(area, spec)
     local biomes = getBiomes(area)
     if biomes then
-        for _, biome in ipairs(zoneData.biomes) do
+        for _, biome in ipairs(orderedCategories(false)) do
             local name = biomes[biome.key] and assignment(db.biomeSets, biome.key, spec)
             if name and db.entryModes.biome[biome.key] ~= "ignore" then
                 return { name = name, context = area, biome = biome.label, entry = biome.key }
@@ -652,7 +673,7 @@ local function equippedRule(name, match)
         local key = db.ruleOrder[index] or fallbackRule.key
         if ruleEnabled(key, spec) then
             if key == "zone" or key == "biome" then
-                for _, biome in ipairs(key == "zone" and locationGroups or zoneData.biomes) do
+                for _, biome in ipairs(orderedCategories(key == "zone")) do
                     if db.entryModes[key][biome.key] ~= "ignore" and assignment(db.biomeSets, biome.key, spec) == name then
                         return ruleByKey[key].label .. ": " .. biome.label
                     end
@@ -1761,6 +1782,7 @@ local function createDragRow(parent, list, orderKey, width, height)
         cancel(self)
         if from and to and from ~= to then
             table.insert(order, to, table.remove(order, from))
+            categoryOrder[orderKey] = nil
             itemCache = {}
             if orderKey == "setOrder" and setMenu and setMenu:IsShown() then showSetMenu() end
             refreshWindow()
@@ -2101,7 +2123,7 @@ refreshBiomes = function(page, rebuild)
     local zone = GetRealZoneText()
     local area = currentArea(zone)
     local subzone = GetSubZoneText()
-    local categories = page.groups and locationGroups or zoneData.biomes
+    local categories = orderedCategories(page.groups)
     rememberLocations(zone, subzone)
     local function isHere(key)
         if terrainKeys[key] then return isZoneInBiome(area, key) end
@@ -2124,7 +2146,8 @@ refreshBiomes = function(page, rebuild)
     local key = page.selectedBiome
     for index, biome in ipairs(categories) do
         local row = page.biomeRows[index] or page.createBiomeRow(index)
-        row.key = biome.key
+        row.key, row.value = biome.key, biome.key
+        row:Show()
         row.label:SetText(biome.label)
         local name = assignment(db.biomeSets, row.key, activeSpec())
         row.selected:SetShown(row.key == key)
@@ -2133,6 +2156,7 @@ refreshBiomes = function(page, rebuild)
         row.here:SetShown(isHere(row.key))
         if row.key == key then page.heading:SetText(biome.label) end
     end
+    for index = #categories + 1, #page.biomeRows do page.biomeRows[index]:Hide() end
     page.biomeList.content:SetHeight(#categories * 30)
     for spec, dropdown in ipairs(page.setDropdowns) do
         dropdown:SetText(assignment(db.biomeSets, key, spec) or "None")
@@ -2143,6 +2167,11 @@ refreshBiomes = function(page, rebuild)
     local hasDefaults = terrainKeys[key] == true or zoneData.defaultLocationGroups[key] == true
     page.reset:SetShown(hasDefaults)
     page.reset:SetEnabled(hasDefaults and biomeHasOverrides(key) or false)
+    if page.editGroup then
+        local custom = not hasDefaults
+        page.editGroup:SetShown(custom)
+        page.removeGroup:SetShown(custom)
+    end
     if terrainKeys[key] then
         page.hint:SetText("Check or uncheck zones to customize this biome.")
     else
@@ -2222,13 +2251,15 @@ end
 local function createBiomeList(page)
     page.biomeList = CreateFrame("Frame", nil, page)
     page.biomeList:SetAllPoints()
-    addScrollList(page.biomeList, 8, 8, 178, page.groups and 42 or 8)
-    page.biomeRows = {}
+    addScrollList(page.biomeList, 8, 27, 178, page.groups and 42 or 8)
+    local hint = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hint:SetPoint("TOPLEFT", 10, -8)
+    hint:SetText("Drag to change priority")
+    page.biomeRows = page.biomeList.rows
     page.createBiomeRow = function(index)
-        local row = CreateFrame("Button", nil, page.biomeList.content)
-        row:SetSize(178, 28)
+        local row = createDragRow(page.biomeList.content, page.biomeList,
+            page.groups and "zoneOrder" or "biomeOrder", 178, 28)
         row:SetPoint("TOPLEFT", 0, -(index - 1) * 30)
-        row:SetHighlightTexture("Interface/QuestFrame/UI-QuestTitleHighlight", "ADD")
         row.selected = row:CreateTexture(nil, "BACKGROUND")
         row.selected:SetAllPoints()
         row.selected:SetColorTexture(0.12, 0.29, 0.38, 1)
@@ -2265,18 +2296,56 @@ local function createGroupEditor(page)
     groupName:SetAutoFocus(false)
     groupName:SetMaxLetters(32)
     groupName:Hide()
+    local editing
+    local function selectedGroup()
+        for _, group in ipairs(db.customBiomes) do
+            if group.key == page.selectedBiome then return group end
+        end
+    end
     local function closeNameEditor(self)
+        editing = nil
         self:ClearFocus()
         self:Hide()
         newGroup:Show()
     end
-    newGroup:SetScript("OnClick", function()
+    local function openNameEditor(group)
+        editing = group
         newGroup:Hide()
-        groupName:SetText("")
+        groupName:SetText(group and group.label or "")
         groupName:Show()
         groupName:SetFocus()
         setStatus("Enter a group name, then press Enter. Press Esc to cancel.")
+    end
+    newGroup:SetScript("OnClick", function() openNameEditor(nil) end)
+    page.editGroup = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    page.editGroup:SetSize(118, 26)
+    page.editGroup:SetPoint("BOTTOMLEFT", 222, 8)
+    page.editGroup:SetText("Rename group")
+    page.editGroup:SetScript("OnClick", function() openNameEditor(selectedGroup()) end)
+    page.removeGroup = createDropdown(page, 146, "Remove this custom group?", function(menu)
+        local group = selectedGroup()
+        if not group then return end
+        menu:CreateButton("Remove " .. group.label, function()
+            for index, candidate in ipairs(db.customBiomes) do
+                if candidate == group then
+                    table.remove(db.customBiomes, index)
+                    db.biomeSets[group.key], db.entryModes.zone[group.key] = nil, nil
+                    for zone, override in pairs(db.biomeOverrides) do
+                        override[group.key] = nil
+                        cleanBiomeOverride(zone)
+                    end
+                    if page.selectedBiome == group.key then page.selectedBiome = nil end
+                    closeNameEditor(groupName)
+                    rebuildBiomeEntries()
+                    refreshBiomes(page, true)
+                    evaluate(true)
+                    break
+                end
+            end
+        end)
     end)
+    page.removeGroup:SetPoint("BOTTOMLEFT", 347, 8)
+    page.removeGroup:SetText("Remove group")
     groupName:SetScript("OnEscapePressed", function(self)
         closeNameEditor(self)
         setStatus("")
@@ -2288,18 +2357,27 @@ local function createGroupEditor(page)
             return
         end
         for _, entry in ipairs(biomeEntries) do
-            if entry.label:lower() == label:lower() then
+            if entry ~= editing and entry.label:lower() == label:lower() then
                 setStatus("A group with that name already exists.")
                 return
             end
         end
-        local key = "user" .. (#db.customBiomes + 1)
-        db.customBiomes[#db.customBiomes + 1] = { key = key, label = label }
+        local group = editing
+        if not group then
+            local used, index = {}, 1
+            for _, entry in ipairs(db.customBiomes) do used[entry.key] = true end
+            while used["user" .. index] do index = index + 1 end
+            group = { key = "user" .. index }
+            db.customBiomes[#db.customBiomes + 1] = group
+        end
+        local action = editing and "Renamed" or "Created"
+        group.label = label
         rebuildBiomeEntries()
-        page.selectedBiome = key
+        page.selectedBiome = group.key
         closeNameEditor(self)
-        setStatus("Created location group: " .. label)
+        setStatus(action .. " location group: " .. label)
         refreshBiomes(page, true)
+        evaluate(true)
     end)
     return function() closeNameEditor(groupName) end
 end
@@ -2393,8 +2471,8 @@ local function createLocationTab(frame, groups)
 end
 
 local function createTargetRow(page, creature)
-    local row = CreateFrame("Frame", nil, page.content)
-    row:SetSize(page.content:GetWidth(), 30)
+    local row = createDragRow(page.content, page, "targetOrder", page.content:GetWidth(), 30)
+    row.value = creature
     row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     row.label:SetPoint("LEFT", 6, 0)
     row.label:SetWidth(115)
@@ -2431,11 +2509,14 @@ refreshTargets = function(page)
     -- Clients without type IDs can return additional or localized names.
     for name in pairs(db.targetSets) do add(name) end
     for name in pairs(db.entryModes.target) do add(name) end
+    for _, name in ipairs(type(db.targetOrder) == "table" and db.targetOrder or {}) do
+        if validSetName(name) then add(name) end
+    end
     add(current)
     table.sort(names)
     page.current:SetText("Current target: " .. (current or "none"))
     page.specHeaders[2]:SetShown(hasSecondarySpec())
-    for index, name in ipairs(names) do
+    for index, name in ipairs(assignmentOrder("targetOrder", names, seen)) do
         local row = page.rows[name] or createTargetRow(page, name)
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", 0, -(index - 1) * 30)
@@ -2472,7 +2553,7 @@ local function createAssignmentsTab(frame)
     target.current:SetPoint("TOPLEFT", 16, -14)
     local hint = target:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hint:SetPoint("TOPLEFT", 16, -36)
-    hint:SetText("Choose a set for each creature type. None checks your quick sets for recognized items instead.")
+    hint:SetText("Drag creature types to reorder. With no set assigned, match recognized items.")
     target.specHeaders = {
         assignmentHeader(target, specLabels[1], 140, 62),
         assignmentHeader(target, specLabels[2], 280, 62),
@@ -2728,6 +2809,9 @@ events:SetScript("OnEvent", function(_, event, name, setID)
                 if type(db[key]) ~= "table" then db[key] = {} end
                 db[key].layout = "LEGACY"
             end
+        end
+        if previousSchema < 7 and db.biomeOverrides["Caer Darrow"] then
+            db.biomeOverrides["Caer Darrow"].caerDarrow = true
         end
         if previousSchema < schemaVersion then db.schemaVersion = schemaVersion end
         rebuildBiomeEntries()

@@ -1,4 +1,9 @@
-## 1.6.0
+## 2.0.0
+
+- **Zones** now switches only to sets you assign to a location group. It no longer guesses from battleground insignias or other zone items. Existing assignments are kept.
+- Add **Caer Darrow** as a built-in location group in Western Plaguelands.
+- Drag biome and location group rows to decide which assignment wins when more than one matches. Drag creature types to reorder the Target list.
+- Rename or remove custom location groups. Renaming keeps their sets, mode, and locations.
 
 - Choose a row or column quick-list layout with an example, automatic wrapping and edge handling. Existing characters keep their previous layout until they choose a new one.
 - Find button controls on the new **Buttons** tab. Settings for hidden buttons are disabled, and the floating button's lock is alongside its other controls.

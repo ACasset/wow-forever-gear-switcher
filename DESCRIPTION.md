@@ -20,8 +20,8 @@ For manual installation, extract the `ForeverGearSwitcher` folder into your WoW 
 - See equipped and suggested sets and their reasons at the top of settings or by hovering over either button
 - Choose where each quick list starts, its row or column layout, what it shows, and whether it stays open
 - Show or hide the round minimap button and square floating button independently, and move or resize the unlocked floating button
-- Find sets containing items suited to the current zone, biome or target
-- Recognize battleground insignias in Alterac Valley, Arathi Basin, Darkspear Islands, and Warsong Gulch
+- Find sets containing items suited to the current biome or target
+- Drag biomes and location groups to set their precedence; reorder creature types in the Target list
 
 ## Quick Start
 
@@ -53,10 +53,10 @@ Left-click the glowing button or switch icon to **Equip** once. Shift-left-click
 ## Biomes, zones & targets
 
 - **Biomes** lets you assign terrain sets and choose which zones or subzones belong to each biome.
-- **Zones** includes **Alterac Valley**, **Battlegrounds**, and **Plaguelands and dungeons**. Click **New location group** to create your own. Select a group to assign a set and search for zones or subzones to include. **Restore default zones** resets the selected built-in entry.
+- **Zones** includes **Alterac Valley**, **Battlegrounds**, **Plaguelands and dungeons**, and **Caer Darrow**. Click **New location group** to create your own. Select a group to assign a set and edit which zones or subzones it includes. Custom groups can also be renamed or removed. **Restore default zones** resets the selected built-in entry.
 - **Target** lets you pick a set for each creature type. Changing or clearing your target updates the match.
 
-Choose a set for each available spec. Each rule tries your assigned sets first, then checks quick sets in order for recognized items, such as an Alterac Valley insignia or Seal of the Dawn against Undead. Set a rule to **Off** for a spec on **Rules** to skip it. Known subzones in **Zones** appear under their parent zone, without automatically checking it.
+Choose a set for each available spec. **Zones** only uses the sets you assign; it no longer guesses from items such as battleground insignias. **Biomes** and **Target** can still match recognized items, such as Seal of the Dawn against Undead. Set a rule to **Off** for a spec on **Rules** to skip it. Known subzones in **Zones** appear under their parent zone, without automatically checking it.
 
 ## Quick Gear Button
 
