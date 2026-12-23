@@ -1,3 +1,7 @@
+## 2.0.1
+
+- **Biomes** and **Target** now only suggest or equip sets you assign. Like **Zones**, they no longer pick a set based on its items. Your existing assignments and confirmation settings are kept.
+
 ## 2.0.0
 
 - **Zones** now switches only to sets you assign to a location group. It no longer guesses from battleground insignias or other zone items. Existing assignments are kept.

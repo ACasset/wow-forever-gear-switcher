@@ -27,19 +27,19 @@ Use **Show minimap button** and **Show floating button** on **Buttons** to show 
 
 Left-click either button to toggle its quick list. On **Buttons**, choose a **List anchor** and a **Row** or **Column** layout for each button. The example shows how the list grows away from the anchor; available screen space determines wrapping. Lists can flip near screen edges, and oversized lists can be scrolled with the mouse wheel (hold Shift to scroll sideways). Existing characters keep **Previous layout**, including their flow direction, until they choose a new layout. Each button also has its own **List contents** and **After equipping** options. **Show set icons in set menus** on **Rules** controls the set dropdowns separately.
 
-Click a set to equip it. Manual selection is unavailable in combat and is not queued. Drag sets to the insertion line on **Sets** to reorder them. This also changes which set wins for matching items, but doesn't reorder Blizzard's Equipment Manager.
+Click a set to equip it. Manual selection is unavailable in combat and is not queued. Drag sets to the insertion line on **Sets** to reorder the quick lists without changing rule priority or the order in Blizzard's Equipment Manager.
 
 ## Biomes, zones & targets
 
-Each subtab controls a separate rule. Choose a set under **Primary spec** or **Secondary spec**. **Zones** only uses assigned sets; **Biomes** and **Target** can also look through quick sets for recognized items if no assignment matches. Set a rule to **Off** for a spec on **Rules** to skip it.
+Each subtab controls a separate rule. Choose a set under **Primary spec** or **Secondary spec**. These rules only use sets you've assigned, never the items a set contains. If a rule has no matching assignment for your spec, the addon checks the next rule. Set a rule to **Off** for a spec on **Rules** to skip it.
 
 - **Biomes** uses the first matching terrain biome with an assigned set. Drag biome rows to change precedence. Recognized subzones such as Gadgetzan, and subzones you add to a biome, use their own biomes instead of their zone's.
-- **Zones** uses the first matching group with an assigned set. Drag groups to set precedence. Built-in groups include **Alterac Valley**, **Battlegrounds**, **Plaguelands and dungeons**, and **Caer Darrow**. Selecting a whole zone covers its subzones. If you previously relied on a recommendation from an insignia or other zone item, assign that set to a group.
-- **Target** matches the current target's creature type and classification. Assign sets to types such as Humanoid or Undead, or to **Elite**, **Rare**, **Rare elite** and **World boss**. A rare elite also matches Elite and Rare. When several rows match, the highest row with a set for the active spec wins; drag rows to change precedence. Classifications start below creature types, so existing choices keep winning until you reorder them. Without an assigned set, recognized items for the creature type are checked, such as the Rogue's Royal Seal of Eldre'Thalas for Humanoids and Seal of the Dawn for Undead. With no target, or no matching type or classification, this rule is skipped.
+- **Zones** uses the first matching group with an assigned set. Drag groups to set precedence. Built-in groups include **Alterac Valley**, **Battlegrounds**, **Plaguelands and dungeons**, and **Caer Darrow**. Selecting a whole zone covers its subzones.
+- **Target** matches the current target's creature type and classification. Assign sets to types such as Humanoid or Undead, or to **Elite**, **Rare**, **Rare elite** and **World boss**. A rare elite also matches Elite and Rare. When several rows match, the highest row with a set for the active spec wins; drag rows to change precedence. Classifications start below creature types, so existing choices keep winning until you reorder them.
 
 Click **New location group**, type a name, and press Enter. Choose the sets for your specs, then check the zones or subzones it should cover. Select a custom group to rename or remove it; removing it also clears its assignments. Use **Search zones** to filter by name. On **Zones**, known subzones appear indented under their parent, even when only the subzone is checked. Legacy names without a known type are marked **Unclassified**. The list includes locations from the [WoW Forever biome guide](https://wowforever.be/fr/guides/biomes/), Barrow Deeps, Hyjal Summit, and locations you visit. **Restore default zones** resets membership for the selected built-in entry.
 
-Names must match the client's zone text. The guide uses English names; the picker also includes your current zone and subzone and automatically imports previous zone names and comma-separated additions, including localized names. The catalogue in `ForeverGearSwitcher/ZoneData.lua` covers selected items, not every possible variant.
+Names must match the client's zone text. The guide uses English names; the picker also includes your current zone and subzone and automatically imports previous zone names and comma-separated additions, including localized names.
 
 ## Suggestions
 
@@ -89,5 +89,5 @@ The workflow creates an installable `ForeverGearSwitcher-<version>.zip` for ever
 To build an installable ZIP locally using the checked-in TOC version, run this from the repository root:
 
 ```sh
-zip -r -X ForeverGearSwitcher-1.5.1.zip ForeverGearSwitcher
+zip -r -X ForeverGearSwitcher-2.0.1.zip ForeverGearSwitcher
 ```

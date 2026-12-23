@@ -20,7 +20,6 @@ For manual installation, extract the `ForeverGearSwitcher` folder into your WoW 
 - See equipped and suggested sets and their reasons at the top of settings or by hovering over either button
 - Choose where each quick list starts, its row or column layout, what it shows, and whether it stays open
 - Show or hide the round minimap button and square floating button independently, and move or resize the unlocked floating button
-- Find sets containing items suited to the current biome or target
 - Drag biomes, location groups and target entries to decide which assignment wins when several match
 
 ## Quick Start
@@ -56,7 +55,7 @@ Left-click the glowing button or switch icon to **Equip** once. Shift-left-click
 - **Zones** includes **Alterac Valley**, **Battlegrounds**, **Plaguelands and dungeons**, and **Caer Darrow**. Click **New location group** to create your own. Select a group to assign a set and edit which zones or subzones it includes. Custom groups can also be renamed or removed. **Restore default zones** resets the selected built-in entry.
 - **Target** lets you pick a set for each creature type and for **Elite**, **Rare**, **Rare elite** and **World boss** targets. A target can match several rows, for example Humanoid and Elite; drag rows to choose which one wins. A rare elite also matches Elite and Rare. Changing or clearing your target updates the match.
 
-Choose a set for each available spec. **Zones** only uses the sets you assign; it no longer guesses from items such as battleground insignias. **Biomes** and **Target** can still match recognized items, such as Seal of the Dawn against Undead. Set a rule to **Off** for a spec on **Rules** to skip it. Known subzones in **Zones** appear under their parent zone, without automatically checking it.
+Choose a set for each available spec. **Zones**, **Biomes**, and **Target** only use the sets you assign; they don't suggest or equip a set based on its items. Set a rule to **Off** for a spec on **Rules** to skip it. Known subzones in **Zones** appear under their parent zone, without automatically checking it.
 
 ## Quick Gear Button
 
