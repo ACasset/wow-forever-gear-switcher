@@ -108,6 +108,7 @@ ForeverGearSwitcherZoneData = {
         -- Dungeons and raids. The guide hasn't assigned Barrow Deeps or Hyjal Summit yet.
         ["Alcaz Prison"] = { underground = true, city = true },
         ["Barrow Deeps"] = {},
+        ["The Barrow Deeps"] = {},
         ["Blackfathom Deeps"] = { city = true },
         ["Blackmaw Hold"] = { forest = true, mountainous = true, underground = true, city = true },
         ["Blackrock Depths"] = { underground = true, city = true },
@@ -137,6 +138,8 @@ ForeverGearSwitcherZoneData = {
         ["The Shaper's Terrace"] = { forest = true, marsh = true },
         ["The Stockade"] = { underground = true, city = true },
         ["Stratholme"] = { wasteland = true, haunted = true, city = true },
+        ["Ahn'Qiraj"] = { desert = true, city = true },
+        ["Ahn'Qiraj Temple"] = { desert = true, city = true },
         ["Temple of Ahn'Qiraj"] = { desert = true, city = true },
         ["The Temple of Atal'Hakkar"] = { marsh = true, haunted = true, city = true },
         ["Uldaman"] = { desert = true, underground = true, city = true },
@@ -153,6 +156,24 @@ data.locationGroups = {
     { key = "plaguelands", label = "Plaguelands and dungeons" },
     { key = "caerDarrow", label = "Caer Darrow" },
 }
+data.raids = {
+    { key = "barrowDeeps", label = "Barrow Deeps", aliases = { "The Barrow Deeps" } },
+    { key = "blackwingLair", label = "Blackwing Lair" },
+    { key = "hyjalSummit", label = "Hyjal Summit" },
+    { key = "moltenCore", label = "Molten Core" },
+    { key = "naxxramas", label = "Naxxramas" },
+    { key = "onyxiasLair", label = "Onyxia's Lair" },
+    { key = "ruinsOfAhnQiraj", label = "Ruins of Ahn'Qiraj" },
+    { key = "templeOfAhnQiraj", label = "Temple of Ahn'Qiraj", aliases = { "Ahn'Qiraj", "Ahn'Qiraj Temple" } },
+    { key = "zulGurub", label = "Zul'Gurub" },
+}
+for _, raid in ipairs(data.raids) do
+    data.locationGroups[#data.locationGroups + 1] = raid
+    data.biomeZones[raid.label][raid.key] = true
+    for _, alias in ipairs(raid.aliases or {}) do
+        data.biomeZones[alias][raid.key] = true
+    end
+end
 data.defaultLocationGroups = {}
 for _, group in ipairs(data.locationGroups) do data.defaultLocationGroups[group.key] = true end
 for _, zone in ipairs({ "Alterac Valley", "Arathi Basin", "Darkspear Islands", "Warsong Gulch" }) do
