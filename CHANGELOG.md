@@ -1,3 +1,14 @@
+## 3.0.0
+
+- Choose exactly what appears on **Rules** with the new **Events** tab. Uncheck an event to stop using it without losing its sets or mode.
+- Give individual biomes, location groups and target types or classifications their own priority. For example, put **World boss** above **Mounted** but **Humanoid** below it. Use the same set for as many events as you like.
+- Assign sets and choose how to handle each match directly on **Rules**. **Default gear** is optional and always comes last.
+- Find ready-to-use groups for all nine raids under **Zones** on **Events**, including Barrow Deeps, Hyjal Summit and Onyxia's Lair.
+- Pick a point on the button and a point on the list to join them. Choose **Left**, **Right**, **Up** or **Down** and reverse the set order without moving the list. Arrange each button's sets independently on **Sets**.
+- Right-click any set to close the quick list without equipping, even if the list covers its button.
+- **Switch icon** now shows the suggested set inside the floating button. The quick list stays put when a suggestion appears or disappears.
+- Existing assignments, priorities, per-spec choices and button preferences carry over automatically. Old diagonal flows become up or down.
+
 ## 2.0.1
 
 - **Biomes** and **Target** now only suggest or equip sets you assign. Like **Zones**, they no longer pick a set based on its items. Your existing assignments and confirmation settings are kept.

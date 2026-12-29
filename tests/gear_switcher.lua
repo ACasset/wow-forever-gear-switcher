@@ -205,15 +205,48 @@ assert(db.biomeOverrides["Old Zone"].forest and db.biomeOverrides["Old Zone"].wa
 assert(db.biomeOverrides["Elwynn Forest"].forest and db.biomeOverrides["Elwynn Forest"].wasteland)
 assert(not db.zoneName and not db.forestZones and not db.wastelandZones)
 assert(not db.default and db.suggestChangesByRule.default == nil)
-assert(table.concat(db.ruleOrder, ",") == "zone,biome,swimming,mounted,target" and db.schemaVersion == 7)
-assert(db.biomeSets.custom[1] == "Travel" and not db.zone and db.zoneEnabled[1] and db.zoneEnabled[2])
-assert(not next(db.ruleSets.swimming) and not next(db.ruleSets.fallback))
+assert(table.concat(db.ruleOrder, ",") == "zone:custom,swimming,mounted,fallback" and db.schemaVersion == 8)
+assert(db.ruleSets["zone:custom"][1] == "Travel" and not db.zone and not db.ruleSets["zone:custom"].off)
+assert(not db.ruleSets.swimming and not db.ruleSets.fallback)
 local gear = ForeverGearSwitcherButton
 equipped = 2
 events:fire("OnUpdate", 0.5)
 assert(equipped == 2 and suggestedTooltip(gear):find("No matching set"),
     "An item in an unassigned set must not trigger a biome switch")
-db.biomeSets.desert, db.biomeSets.city, db.biomeSets.forest = { "Dunes" }, { "Travel" }, { "Forest" }
+gear:click("RightButton")
+local settings = ForeverGearSwitcherWindow
+local catalogue = settings.eventsTab
+local editor = catalogue.biomes
+local function rule(key)
+    return settings.rulesTab.rows[key]
+end
+local function dragRule(from, to, before)
+    local list = settings.rulesTab
+    list.scroll.hovered = true
+    drag(rule(from), rule(to), before, list.dropMarker)
+end
+local function biomeRow(key)
+    for _, row in ipairs(editor.biomeRows) do
+        if row.key == key then return row end
+    end
+end
+local function zoneRow(name)
+    for _, row in ipairs(editor.rows) do
+        if row.zone == name and row:IsShown() then return row end
+    end
+end
+assert(not rule("biome:desert") and not rule("zone") and not rule("biome") and not rule("target"))
+catalogue.tab:click()
+editor.tab:click()
+for _, key in ipairs({ "desert", "city", "forest" }) do biomeRow(key).check:click(true) end
+settings.rulesTab.tab:click()
+rule("biome:desert").cells[1]:click()
+choices["|T1:16:16|t Dunes"]()
+rule("biome:city").cells[1]:click()
+choices["|T3:16:16|t Travel"]()
+rule("biome:forest").cells[1]:click()
+choices["|T2:16:16|t Forest"]()
+settings:Hide()
 events:fire("OnUpdate", 0.5)
 assert(equipped == 1)
 subzone = "Gadgetzan"
@@ -233,13 +266,10 @@ gear:fire("OnUpdate", 0.1)
 gear:fire("OnDragStop")
 assert(gear.point[4] == 83 and gear.point[5] == 0)
 gear:click("RightButton")
-local settings = ForeverGearSwitcherWindow
 checkTab(settings, settings.rulesTab)
 assert(not settings.title and not settings.equipped and not settings.suggested)
-assert(settings.rows.zone.label.text:find("Zones") and settings.rows.biome.label.text:find("Biomes"))
-assert(settings.rows.zone.link and settings.rows.biome.link and settings.rows.target.link)
-assert(not settings.rows.zone.cells[1] and settings.fallbackRow.label.text == "Default gear")
-assert(not settings.assignments)
+assert(rule("zone:custom").label.text:find("Imported locations") and rule("biome:desert").label.text:find("Desert"))
+assert(rule("zone:custom").cells[1].text == "Travel" and settings.fallbackRow.label.text == "Default gear")
 settings.buttonsTab.tab:click()
 checkTab(settings, settings.buttonsTab)
 gear:click("LeftButton")
@@ -253,8 +283,10 @@ gear:click("LeftButton")
 settings.minimapMenu.display:click()
 choices["Names only"]()
 assert(not quick.icon.shown and quick.label.text == "Dunes")
-settings.minimapMenu.anchor.LEFT:click()
-settings.minimapMenu.direction.LEFT:click()
+settings.minimapMenu.buttonAnchor.LEFT:click()
+settings.minimapMenu.listAnchor.RIGHT:click()
+settings.minimapMenu.direction:click()
+choices.Left()
 assert(quick.parent.point[1] == "RIGHT" and quick.parent.point[3] == "LEFT")
 settings.floatingButton:click(true)
 assert(gear:IsShown() and ForeverGearSwitcherFloatingButton:IsShown())
@@ -303,8 +335,10 @@ settings.floatingButton:click(true)
 assert(gear:IsShown() and gear.point[4] == 240 and gear.point[5] == 160)
 settings.floatingMenu.display:click()
 choices["Icons and names"]()
-settings.floatingMenu.anchor.UP:click()
-settings.floatingMenu.direction.UP:click()
+settings.floatingMenu.buttonAnchor.TOP:click()
+settings.floatingMenu.listAnchor.BOTTOM:click()
+settings.floatingMenu.direction:click()
+choices.Up()
 gear:click("LeftButton")
 assert(quick.parent.point[1] == "BOTTOM" and quick.icon.shown and quick.label.shown and quick.label.text == "Dunes")
 combat = true
@@ -331,21 +365,9 @@ quick:click()
 assert(not quick.parent:IsShown())
 
 settings.rulesTab.tab:click()
-settings.assignmentsTab.tab:click()
-local assignments = settings.assignmentsTab
-local editor = assignments.biomes
-checkTab(settings, assignments)
-checkTab(assignments, editor)
-local function biomeRow(key)
-    for _, row in ipairs(editor.biomeRows) do
-        if row.key == key then return row end
-    end
-end
-local function zoneRow(name)
-    for _, row in ipairs(editor.rows) do
-        if row.zone == name and row:IsShown() then return row end
-    end
-end
+catalogue.tab:click()
+checkTab(settings, catalogue)
+checkTab(catalogue, editor)
 assert(editor.selectedBiome == "desert" and editor.heading.text == "Desert")
 assert(biomeRow("wasteland").here:IsShown() and biomeRow("desert").here:IsShown())
 assert(not biomeRow("forest").here:IsShown() and not biomeRow("custom"))
@@ -353,7 +375,7 @@ biomeRow("wasteland"):click()
 assert(editor.rows[1].check.checked and zoneRow("Tanaris").check.checked and zoneRow("Elwynn Forest").check.checked and not zoneRow("Ashenvale").check.checked)
 zoneRow("Tanaris").check:click(false)
 biomeRow("desert"):click()
-assert(editor.heading.text == "Desert" and editor.setDropdowns[1].text == "Dunes")
+assert(editor.heading.text == "Desert" and biomeRow("desert").check:GetChecked())
 zoneRow("Tanaris"):click()
 assert(not next(db.biomeOverrides.Tanaris) and ForeverGearSwitcherZoneData.biomeZones.Tanaris.desert)
 assert(equipped == 1 and suggestedTooltip(gear):find("No matching set"))
@@ -373,42 +395,44 @@ biomeRow("wasteland"):click()
 editor.reset:click()
 assert(not db.biomeOverrides.Tanaris and not editor.reset.enabled)
 biomeRow("desert"):click()
-editor.setDropdowns[1]:click()
+settings.rulesTab.tab:click()
+rule("biome:desert").cells[1]:click()
 choices["|T2:16:16|t Forest"]()
-assert(db.biomeSets.desert[1] == "Forest" and equipped == 2 and biomeRow("desert").set.text == "Forest")
+assert(db.ruleSets["biome:desert"][1] == "Forest" and equipped == 2 and rule("biome:desert").cells[1].text == "Forest")
 assert(tooltipLines(gear):find("Biomes: Tanaris (Desert)", 1, true))
 gear:click("RightButton")
-assignments.tab:click()
+catalogue.tab:click()
 assert(editor.selectedBiome == "desert" and editor.rows[1].check.checked)
-editor = assignments.zones
+editor = catalogue.zones
 editor.tab:click()
-checkTab(assignments, editor)
-assert(not biomeRow("desert") and biomeRow("custom").set.text == "Travel")
+checkTab(catalogue, editor)
+assert(not biomeRow("desert") and biomeRow("custom").check:GetChecked())
 biomeRow("custom"):click()
-assert(not editor.reset:IsShown() and editor.setDropdowns[1].text == "Travel")
+assert(not editor.reset:IsShown() and rule("zone:custom").cells[1].text == "Travel")
 zoneRow("Tanaris").check:click(true)
 assert(equipped == 3 and db.biomeOverrides.Tanaris.custom and db.biomeOverrides["Old Zone"].custom)
 equippedLine = tooltipLines(gear)
 assert(equippedLine:find("Travel") and equippedLine:find("Zones: Tanaris (Imported locations)", 1, true))
 settings.rulesTab.tab:click()
-settings.rulesTab.hovered = true
-drag(settings.rows.biome, settings.rows.zone, true, settings.dropMarker)
+dragRule("biome:desert", "zone:custom", true)
 assert(equipped == 2)
-drag(settings.rows.zone, settings.rows.biome, true, settings.dropMarker)
+dragRule("zone:custom", "biome:desert", true)
 assert(equipped == 3)
-assignments.tab:click()
+catalogue.tab:click()
 subzone = "Gadgetzan"
 events:fire("OnUpdate", 0.5)
 assert(settings.status.text == "Equipped: Travel")
 subzone = ""
 zoneRow("Tanaris").check:click(false)
 assert(equipped == 2)
-editor = assignments.biomes
+editor = catalogue.biomes
 editor.tab:click()
 biomeRow("desert"):click()
-editor.setDropdowns[1]:click()
+settings.rulesTab.tab:click()
+rule("biome:desert").cells[1]:click()
 choices.None()
-assert(equipped == 2 and not db.biomeSets.desert and suggestedTooltip(gear):find("No matching set"))
+assert(equipped == 2 and not db.ruleSets["biome:desert"] and suggestedTooltip(gear):find("No matching set"))
+catalogue.tab:click()
 biomeRow("forest"):click()
 zoneRow("Tanaris").check:click(true)
 assert(equipped == 2)
@@ -417,29 +441,42 @@ order.tab:click()
 checkTab(settings, order)
 order.scroll.hovered = true
 drag(order.rows[1], order.rows[3], false, order.dropMarker)
-assert(table.concat(db.setOrder, ",") == "Forest,Travel,Dunes" and equipped == 2)
+assert(table.concat(db.minimapMenu.setOrder, ",") == "Forest,Travel,Dunes" and equipped == 2)
+order.orderSelector:click()
+choices["Floating button"]()
+assert(order.rows[1].value == "Dunes")
+drag(order.rows[3], order.rows[1], true, order.dropMarker)
+assert(table.concat(db.floatingMenu.setOrder, ",") == "Travel,Dunes,Forest")
+do
+    local getIDs = C_EquipmentSet.GetEquipmentSetIDs
+    C_EquipmentSet.GetEquipmentSetIDs = function() return nil end
+    events:fire("OnEvent", "EQUIPMENT_SETS_CHANGED")
+    C_EquipmentSet.GetEquipmentSetIDs = getIDs
+    events:fire("OnEvent", "EQUIPMENT_SETS_CHANGED")
+    assert(order.rows[1].value == "Travel" and db.minimapMenu.setOrder[1] == "Forest")
+end
 settings.rulesTab.tab:click()
 checkTab(settings, settings.rulesTab)
-settings.rulesTab.hovered = true
-drag(settings.rows.mounted, settings.rows.zone, true, settings.dropMarker)
-assert(table.concat(db.ruleOrder, ",") == "mounted,zone,biome,swimming,target" and settings.rows.mounted.label.text:find("^1%."))
-assert(settings.rows.mounted.shared:IsShown() and settings.secondaryHeader:IsShown())
-settings.rows.mounted.cells[1]:click()
+dragRule("mounted", "zone:custom", true)
+assert(db.ruleOrder[1] == "mounted" and db.ruleOrder[#db.ruleOrder] == "fallback" and rule("mounted").label.text:find("^1%."))
+assert(rule("mounted").shared:IsShown() and settings.secondaryHeader:IsShown())
+rule("mounted").cells[1]:click()
 choices["|T3:16:16|t Travel"]()
 assert(db.ruleSets.mounted[1] == "Travel" and not db.ruleSets.mounted[2])
 loadAddon(db)
 assert(db.biomeOverrides.Tanaris.forest and db.floatingButton)
 assert(db.floatingMenu.display == "BOTH" and db.floatingMenu.direction == "UP" and db.floatingMenu.keepOpen)
 assert(db.minimapMenu.display == "NAMES" and db.minimapMenu.direction == "LEFT" and not db.minimapMenu.keepOpen)
-assert(db.ruleOrder[1] == "mounted" and db.ruleSets.mounted[1] == "Travel" and db.setOrder[1] == "Forest")
-assert(db.biomeSets.custom[1] == "Travel" and db.biomeOverrides["Old Zone"].custom and #db.customBiomes == 1)
+assert(db.ruleOrder[1] == "mounted" and db.ruleSets.mounted[1] == "Travel")
+assert(db.minimapMenu.setOrder[1] == "Forest" and db.floatingMenu.setOrder[1] == "Travel")
+assert(db.ruleSets["zone:custom"][1] == "Travel" and db.biomeOverrides["Old Zone"].custom and #db.customBiomes == 1)
 assert(db.buttonSize == 56 and ForeverGearSwitcherFloatingButton:GetWidth() == 56 and db.showMinimapButton)
 local fresh = {}
 loadAddon(fresh)
 assert(ForeverGearSwitcherButton.parent == Minimap and not next(fresh.biomeOverrides) and not fresh.minimapMenu.keepOpen)
-assert(fresh.schemaVersion == 7 and table.concat(fresh.ruleOrder, ",") == "swimming,mounted,zone,biome,target")
-assert(fresh.minimapMenu.layout == "ROW" and fresh.floatingMenu.layout == "ROW")
-assert(fresh.zoneEnabled[1] and fresh.biomeEnabled[2] and fresh.targetEnabled[1] and not next(fresh.biomeSets))
+assert(fresh.schemaVersion == 8 and table.concat(fresh.ruleOrder, ",") == "swimming,mounted,fallback")
+assert(fresh.minimapMenu.buttonAnchor == "BOTTOM" and fresh.floatingMenu.listAnchor == "TOP")
+assert(not next(fresh.ruleSets))
 assert(not next(fresh.customBiomes) and ForeverGearSwitcherButton:IsShown() and not ForeverGearSwitcherFloatingButton:IsShown())
 
 local specGroup, specCount = 1, 2
@@ -462,7 +499,7 @@ events:fire("OnEvent", "ACTIVE_TALENT_GROUP_CHANGED", 1, 2)
 assert(equipped == 2)
 ForeverGearSwitcherButton:click("RightButton")
 settings = ForeverGearSwitcherWindow
-local swim = settings.rows.swimming
+local swim = rule("swimming")
 assert(not swim.cells[2] and not swim.copy and swim.shared:IsShown() and settings.secondaryHeader:IsShown())
 assert(settings.fallbackRow.cells[1].text == "Forest" and settings.fallbackRow.cells[2].text == "Travel")
 swim.cells[1]:click()
@@ -476,13 +513,18 @@ events:fire("OnEvent", "ACTIVE_TALENT_GROUP_CHANGED")
 assert(equipped == 1)
 swimming = false
 events:fire("OnUpdate", 0.5)
-settings.rows.zone.link:click()
-assert(settings.activePage == settings.assignmentsTab and settings.assignmentsTab.activePage == settings.assignmentsTab.zones)
+catalogue = settings.eventsTab
+catalogue.tab:click()
+assert(settings.activePage == catalogue and catalogue.activePage == catalogue.zones)
+catalogue.checks.swimming:click(false)
+swimming = true
+events:fire("OnUpdate", 0.5)
+assert(not swim:IsShown() and equipped == 2 and specs.ruleSets.swimming[1] == "Dunes")
+catalogue.checks.swimming:click(true)
+assert(swim:IsShown() and equipped == 1 and specs.ruleOrder[#specs.ruleOrder] == "fallback")
+swimming = false
+events:fire("OnUpdate", 0.5)
 settings.rulesTab.tab:click()
-settings.rows.zone.specToggles[2]:click()
-assert(specs.zoneEnabled[2] == false and specs.biomeEnabled[2])
-settings.rows.zone.specToggles[2]:click()
-assert(specs.zoneEnabled[2] == true)
 -- Without dual specialization, only the primary column is shown.
 specCount = 1
 events:fire("OnEvent", "PLAYER_TALENT_UPDATE")
@@ -503,10 +545,9 @@ local legacy = {
 events = loadAddon(legacy)
 assert(legacy.ruleSets.swimming[1] == "Forest" and legacy.ruleSets.swimming[2] == nil)
 assert(legacy.ruleSets.mounted[1] == "Travel" and legacy.ruleSets.mounted[2] == nil)
-assert(legacy.zoneEnabled[1] == true and legacy.zoneEnabled[2] == false)
-assert(legacy.biomeEnabled[1] == true and legacy.biomeEnabled[2] == false)
+assert(not legacy.ruleSets["zone:custom"].off[1] and legacy.ruleSets["zone:custom"].off[2])
 assert(legacy.ruleSets.fallback[1] == "Forest" and legacy.ruleSets.fallback[2] == "Dunes")
-assert(legacy.biomeSets.custom[1] == "Travel" and table.concat(legacy.ruleOrder, ",") == "swimming,mounted,zone,biome,target")
+assert(legacy.ruleSets["zone:custom"][1] == "Travel" and table.concat(legacy.ruleOrder, ",") == "swimming,mounted,zone:custom,fallback")
 assert(legacy.suggestChangesByRule.fallback == false and legacy.suggestChangesByRule.mounted == true)
 assert(legacy.suggestChangesByRule.zone == nil and legacy.suggestChangesByRule.primarySpec == nil)
 assert(not legacy.swimming and not legacy.mounted and not legacy.zone and not legacy.primarySpec)
@@ -521,7 +562,7 @@ find("text", "Dismiss"):click()
 specGroup, mounted = 1, false
 legacy.ruleSets.mounted[2] = "Dunes"
 loadAddon(legacy)
-assert(legacy.ruleSets.mounted[2] == nil and legacy.zoneEnabled[2] == false)
+assert(legacy.ruleSets.mounted[2] == nil and legacy.ruleSets["zone:custom"].off[2])
 specCount = 1
 
 local previous = {
@@ -532,27 +573,28 @@ local previous = {
 loadAddon(previous)
 assert(previous.ruleSets.swimming[1] == "Forest" and not previous.ruleSets.swimming[2])
 assert(previous.ruleSets.mounted[1] == "Travel" and not previous.ruleSets.mounted[2])
-assert(previous.biomeSets.custom[1] == "Forest" and previous.biomeOverrides["Alterac Valley"].custom)
+assert(previous.ruleSets["zone:custom"][1] == "Forest" and previous.biomeOverrides["Alterac Valley"].custom)
 assert(previous.biomeOverrides["Alterac Valley"].battlegrounds and previous.biomeOverrides["Alterac Valley"].alteracValley)
 assert(not ForeverGearSwitcherButton:IsShown() and ForeverGearSwitcherFloatingButton:IsShown())
 
 -- Splitting a 1.4 profile preserves both spec choices, an explicit false mode, and edited groups.
 local split = {
     schemaVersion = 3, ruleOrder = { "swimming", "zone", "mounted" }, zoneEnabled = { false, true },
+    biomeSets = { alteracValley = "Forest", desert = "Dunes" },
     suggestChangesByRule = { zone = false }, biomeOverrides = { ["Alterac Valley"] = { forest = true } },
     buttonDirection = "RIGHT", buttonDisplay = "BOTH", keepSetListOpen = true,
 }
 loadAddon(split)
-assert(table.concat(split.ruleOrder, ",") == "swimming,zone,biome,mounted,target")
-assert(not split.biomeEnabled[1] and split.biomeEnabled[2] and not split.targetEnabled[1])
-assert(split.suggestChangesByRule.zone == false and split.suggestChangesByRule.biome == false)
+assert(table.concat(split.ruleOrder, ",") == "swimming,zone:alteracValley,biome:desert,mounted,fallback")
+assert(split.ruleSets["biome:desert"].off[1] and not split.ruleSets["biome:desert"].off[2])
+assert(split.suggestChangesByRule["zone:alteracValley"] == false and split.suggestChangesByRule["biome:desert"] == false)
 assert(not split.biomeOverrides["Alterac Valley"].battlegrounds)
 for _, menu in ipairs({ split.minimapMenu, split.floatingMenu }) do
     assert(menu.direction == "RIGHT" and menu.display == "BOTH" and menu.keepOpen)
 end
-split.biomeEnabled[1], split.floatingMenu.direction = true, "UP"
+split.ruleSets["biome:desert"].off[1], split.floatingMenu.direction = nil, "UP"
 loadAddon(split)
-assert(not split.zoneEnabled[1] and split.biomeEnabled[1])
+assert(split.ruleSets["zone:alteracValley"].off[1] and not split.ruleSets["biome:desert"].off)
 assert(split.minimapMenu.direction == "RIGHT" and split.floatingMenu.direction == "UP")
 
 zone, equipped = "Tanaris", nil
@@ -576,7 +618,7 @@ assert(not popup:IsShown() and not equipped)
 combat = false
 events:fire("OnEvent", "PLAYER_REGEN_ENABLED")
 assert(popup:IsShown() and popup.message.text:find("Travel") and not equipped)
-mounted, suggestions.biomeSets.desert = false, nil
+mounted, suggestions.ruleSets["biome:desert"] = false, nil
 events:fire("OnUpdate", 0.5)
 gear = ForeverGearSwitcherButton
 assert(not popup:IsShown() and suggestedTooltip(gear):find("No matching set"),
@@ -587,7 +629,7 @@ equippedLine, suggestedLine = tooltipLines(gear)
 assert(not popup:IsShown() and suggestedLine:find("No matching set"))
 assert(settings.status.text:find("No matching set"))
 assert(equippedLine:find("none of your saved sets"))
-settings.assignmentsTab.tab:click()
+settings.eventsTab.tab:click()
 mounted = true
 events:fire("OnUpdate", 0.5)
 assert(not popup:IsShown() and not equipped and suggestedTooltip(gear):find("Mounted"))
@@ -626,11 +668,21 @@ equip:click()
 assert(not popup:IsShown() and equipped == 3 and not next(suggestions.autoEquipSets))
 
 mounted, zone, items[1] = false, "Alterac Valley", 17691
-suggestions.biomeEnabled[1] = false
+gear:click("RightButton")
+catalogue = settings.eventsTab
+catalogue.tab:click()
+editor = catalogue.biomes
+editor.tab:click()
+biomeRow("forest").check:click(false)
+editor = catalogue.zones
+editor.tab:click()
+biomeRow("alteracValley").check:click(true)
+settings.rulesTab.tab:click()
 events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
-assert(not popup:IsShown() and equipped == 3)
-suggestions.biomeSets.alteracValley = { "Dunes" }
-events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
+assert(not popup:IsShown() and equipped == 3 and suggestedTooltip(gear):find("No matching set"))
+rule("zone:alteracValley").cells[1]:click()
+choices["|T1:16:16|t Dunes"]()
+settings:Hide()
 equippedLine, suggestedLine = tooltipLines(gear)
 assert(popup:IsShown() and suggestedLine:find("Zones: Alterac Valley") and equippedLine:find("Travel|r - Mounted", 1, true))
 local autoEquip = find("text", "Auto-equip")
@@ -640,22 +692,27 @@ assert(equipped == 3 and not next(suggestions.autoEquipSets))
 mounted = false
 events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
 autoEquip:click()
-assert(not popup:IsShown() and equipped == 1 and suggestions.suggestChangesByRule.zone == false)
+assert(not popup:IsShown() and equipped == 1 and suggestions.suggestChangesByRule["zone:alteracValley"] == false)
 assert(not next(suggestions.autoEquipSets))
 zone = "Elwynn Forest"
-suggestions.biomeEnabled[1] = true
+gear:click("RightButton")
+catalogue.tab:click()
+editor = catalogue.biomes
+editor.tab:click()
+biomeRow("forest").check:click(true)
+settings:Hide()
 events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
 assert(popup:IsShown() and popup.message.text:find("Forest") and equipped == 1)
 equip:click()
 assert(not popup:IsShown() and equipped == 2)
 gear:click("RightButton")
-assert(settings.rows.zone.mode.text == "Override: auto-equip" and settings.rows.biome.mode.text == "Global behavior")
-settings.rows.zone.mode:click()
+assert(rule("zone:alteracValley").mode.text == "Override: auto-equip" and rule("biome:forest").mode.text == "Global behavior")
+rule("zone:alteracValley").mode:click()
 choices["Override: suggest"]()
-assert(settings.rows.zone.mode.text == "Override: suggest")
-settings.rows.zone.mode:click()
+assert(rule("zone:alteracValley").mode.text == "Override: suggest")
+rule("zone:alteracValley").mode:click()
 choices["Global behavior"]()
-assert(settings.rows.zone.mode.text == "Global behavior" and suggestions.suggestChangesByRule.zone == nil)
+assert(rule("zone:alteracValley").mode.text == "Global behavior" and suggestions.suggestChangesByRule["zone:alteracValley"] == nil)
 settings.enabled:click(false)
 settings:Hide()
 assert(not popup:IsShown() and equipped == 2)
@@ -796,30 +853,34 @@ settings.suggestionMethod:click()
 choices["Switch icon"]()
 find("text", "Retry"):click()
 local switch = gear.switch
-for _, flow in ipairs({ { "UP", "TOP" }, { "DOWN", "BOTTOM" }, { "LEFT", "LEFT" }, { "RIGHT", "RIGHT" } }) do
-    settings.buttonsTab.tab:click()
-    settings.floatingMenu.anchor[flow[1]]:click()
-    settings.floatingMenu.direction[flow[1]]:click()
-    settings:Hide()
-    assert(switch:IsShown() and switch.point[2] == gear and switch.point[3] == flow[2])
-    assert(not gear.glow:IsShown() and not popup:IsShown())
-    gear:click("RightButton")
-    assert(not switch:IsShown())
-end
-gear.x = 1190
+settings.buttonsTab.tab:click()
+settings.floatingMenu.buttonAnchor.TOPRIGHT:click()
+settings.floatingMenu.listAnchor.BOTTOMRIGHT:click()
 settings:Hide()
-assert(switch.point[3] == "LEFT")
+assert(switch:IsShown() and switch.point[1] == "TOPLEFT" and switch.point[2] == gear and switch.point[3] == "TOPLEFT")
+assert(switch.icon.texture == 3 and switch:GetWidth() <= gear:GetWidth() / 2)
+assert(not gear.glow:IsShown() and not popup:IsShown())
 gear:click("LeftButton")
-assert(find("itemName", "Travel").parent.point[4] < -switch:GetWidth())
-gear:click("LeftButton")
+local openMenu = find("itemName", "Travel").parent
+local attachment = openMenu.point
+assert(attachment[1] == "BOTTOMRIGHT" and attachment[2] == gear and attachment[3] == "TOPRIGHT")
+assert(attachment[4] == 0 and attachment[5] == 0)
+combat = true
+events:fire("OnEvent", "PLAYER_REGEN_DISABLED")
+assert(not switch:IsShown() and openMenu:IsShown() and openMenu.point == attachment)
+combat = false
+events:fire("OnEvent", "PLAYER_REGEN_ENABLED")
+assert(switch:IsShown() and openMenu.point == attachment)
 shift = true
 switch:click("LeftButton")
 shift = false
 assert(equipped == 3 and prompts.suggestChangesByRule.mounted == false and not switch:IsShown())
+assert(openMenu:IsShown() and openMenu.point == attachment)
 mounted = false
 events:fire("OnUpdate", 0.5)
-assert(switch:IsShown())
+assert(switch:IsShown() and switch.icon.texture == 2 and openMenu.point == attachment)
 gear:click("RightButton")
+assert(not switch:IsShown())
 settings.buttonsTab.tab:click()
 settings.floatingButton:click(false)
 settings:Hide()
@@ -832,34 +893,42 @@ assert(equipped == 2 and not popup:IsShown())
 zone, equipped, items[1], items[2], specCount = "Nowhere", nil, 18465, 13209, 2
 local targets = { schemaVersion = 3, enabled = true, ruleSets = { fallback = { "Travel", "Dunes" } } }
 events = loadAddon(targets)
+creature = "Unlisted creature"
+events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
 creature = "Humanoid"
 events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
 assert(equipped == 3)
 gear = ForeverGearSwitcherButton
 gear:click("RightButton")
 settings = ForeverGearSwitcherWindow
-settings.rows.target.specToggles[1]:click()
-settings.rows.target.link:click()
 assert(equipped == 3 and tooltipLines(gear):find("Default gear"),
     "An item in an unassigned set must not override configured gear for a target")
-assignments = settings.assignmentsTab
-assignments.target.tab:click()
-checkTab(assignments, assignments.target)
-local humanoid = assignments.target.rows.Humanoid
-assert(humanoid.current:IsShown())
-humanoid.setDropdowns[1]:click()
+catalogue = settings.eventsTab
+catalogue.tab:click()
+catalogue.target.tab:click()
+checkTab(catalogue, catalogue.target)
+local humanoid = catalogue.target.rows.Humanoid
+assert(humanoid.current:IsShown() and not humanoid.check:GetChecked() and not rule("target:Humanoid"))
+assert(catalogue.target.rows["Unlisted creature"] and not rule("target:Unlisted creature"))
+humanoid.check:click(true)
+settings.rulesTab.tab:click()
+rule("target:Humanoid").cells[1]:click()
 -- A newly discovered, alphabetically earlier type must not redirect an open dropdown.
 creature = "Additional type"
 events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
 choices["|T1:16:16|t Dunes"]()
 creature = "Humanoid"
 events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
-assert(equipped == 1 and targets.targetSets.Humanoid[1] == "Dunes" and tooltipLines(gear):find("Target: Humanoid"))
+assert(equipped == 1 and targets.ruleSets["target:Humanoid"][1] == "Dunes" and tooltipLines(gear):find("Target: Humanoid"))
+catalogue.tab:click()
+assert(catalogue.target.rows["Additional type"] and not rule("target:Additional type"))
 creature, creatureID = "Mort-vivant", 6
 events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
 assert(equipped == 3 and tooltipLines(gear):find("Default gear"))
-assert(not humanoid.current:IsShown() and assignments.target.rows.Undead.current:IsShown())
-assignments.target.rows.Undead.setDropdowns[1]:click()
+assert(not humanoid.current:IsShown() and catalogue.target.rows.Undead.current:IsShown())
+catalogue.target.rows.Undead:click()
+settings.rulesTab.tab:click()
+rule("target:Undead").cells[1]:click()
 choices["|T2:16:16|t Forest"]()
 assert(equipped == 2 and tooltipLines(gear):find("Target: Undead"))
 combat = true
@@ -878,23 +947,26 @@ assert(equipped == 3 and tooltipLines(gear):find("Default gear"))
 creature, specGroup = "Humanoid", 2
 events:fire("OnEvent", "ACTIVE_TALENT_GROUP_CHANGED")
 assert(equipped == 1)
-settings.rulesTab.tab:click()
-settings.rows.target.specToggles[2]:click()
-settings.rows.target.link:click()
-assert(equipped == 1 and humanoid.setDropdowns[2].text == "None")
-humanoid.setDropdowns[2]:click()
+assert(equipped == 1 and rule("target:Humanoid").cells[2].text == "None")
+rule("target:Humanoid").cells[2]:click()
 choices["|T3:16:16|t Travel"]()
 assert(equipped == 3)
-settings.rows.target.mode:click()
+rule("target:Humanoid").cells[2]:click()
+choices["Off (keep Travel)"]()
+assert(equipped == 1 and rule("target:Humanoid").cells[2].text == "Off: Travel")
+rule("target:Humanoid").cells[2]:click()
+choices["|T3:16:16|t Travel"]()
+assert(equipped == 3)
+rule("target:Humanoid").mode:click()
 choices["Override: ignore"]()
-assert(equipped == 1 and settings.rows.target.mode.text == "Override: ignore")
+assert(equipped == 1 and rule("target:Humanoid").mode.text == "Override: ignore")
 settings.fallbackRow.mode:click()
 choices["Override: ignore"]()
 assert(suggestedTooltip(gear):find("No matching set"))
 equipped = nil
 events = loadAddon(targets)
 events:fire("OnEvent", "PLAYER_ENTERING_WORLD")
-assert(not equipped and targets.targetSets.Humanoid[1] == "Dunes" and targets.targetEnabled[2])
+assert(not equipped and targets.ruleSets["target:Humanoid"][1] == "Dunes" and targets.ruleSets["target:Humanoid"][2] == "Travel")
 creature, specGroup, specCount = nil, 1, 1
 
 -- Set notifications may arrive before the client reports the swap as complete.
@@ -932,7 +1004,7 @@ find("text", "Retry"):click()
 entryBurst()
 assert(attempts == 2 and ForeverGearSwitcherWindow.status.text:find("Could not equip Dunes"))
 C_EquipmentSet.UseEquipmentSet = useSet
-ForeverGearSwitcherDB.biomeSets.battlegrounds = nil
+ForeverGearSwitcherDB.ruleSets["zone:battlegrounds"] = nil
 events:fire("OnEvent", "EQUIPMENT_SETS_CHANGED")
 assert(equipped == 2)
 
@@ -949,7 +1021,7 @@ events:fire("OnEvent", "PLAYER_ENTERING_WORLD")
 assert(equipped == 2)
 sets[3] = "PvP"
 events:fire("OnEvent", "EQUIPMENT_SETS_CHANGED")
-assert(equipped == 2 and not ForeverGearSwitcherDB.biomeSets.custom)
+assert(equipped == 2 and not ForeverGearSwitcherDB.ruleSets["zone:custom"])
 
 -- A dedicated group takes precedence over the generic battleground group, even in a subzone.
 local groups = { schemaVersion = 3, enabled = true, biomeSets = {
@@ -971,8 +1043,8 @@ zone, subzone = "Tanaris", "A Newly Visited Subzone"
 events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
 ForeverGearSwitcherButton:click("RightButton")
 settings = ForeverGearSwitcherWindow
-settings.assignmentsTab.tab:click()
-editor = settings.assignmentsTab.zones
+settings.eventsTab.tab:click()
+editor = settings.eventsTab.zones
 editor.tab:click()
 find("text", "New location group"):click()
 local nameInput = find("text", "")
@@ -981,6 +1053,7 @@ nameInput:SetText("  My route  ")
 nameInput:fire("OnEnterPressed")
 local customKey = groups.customBiomes[1].key
 assert(editor.selectedBiome == customKey and editor.heading.text == "My route" and not biomeRow("custom"))
+assert(biomeRow(customKey).check:GetChecked() and rule("zone:" .. customKey):IsShown())
 editor.search:SetText("aLtErAc")
 editor.search:fire("OnTextChanged")
 assert(zoneRow("Alterac Valley").kind.text == "Zone" and not zoneRow("Gadgetzan"))
@@ -995,9 +1068,11 @@ zoneRow(subzone):click()
 assert(not zoneRow("Tanaris").check:GetChecked() and zoneRow(subzone).check:GetChecked())
 assert(zoneRow("Tanaris").point[2] == 0 and zoneRow(subzone).point[2] > 0)
 assert(zoneRow("Tanaris").point[3] - zoneRow(subzone).point[3] == 20)
-editor.setDropdowns[1]:click()
+settings.rulesTab.tab:click()
+rule("zone:" .. customKey).cells[1]:click()
 choices["|T2:16:16|t Forest"]()
-assert(groups.biomeSets[customKey][1] == "Forest" and equipped == 2)
+assert(groups.ruleSets["zone:" .. customKey][1] == "Forest" and equipped == 2)
+settings.eventsTab.tab:click()
 editor.search:SetText("[not a Lua pattern")
 editor.search:fire("OnTextChanged")
 assert(editor.empty:IsShown() and not zoneRow(subzone))
@@ -1017,51 +1092,41 @@ local migrated = {
 }
 zone, subzone, creature, specGroup, specCount, equipped = "Tanaris", "", nil, 1, 2, nil
 events = loadAddon(migrated)
-assert(migrated.biomeSets.desert[1] == "Dunes" and migrated.biomeSets.desert[2] == "Dunes")
-assert(migrated.targetSets.Humanoid[1] == "PvP" and migrated.targetSets.Humanoid[2] == "PvP")
+assert(migrated.ruleSets["biome:desert"][1] == "Dunes" and migrated.ruleSets["biome:desert"][2] == "Dunes")
+assert(migrated.ruleSets["target:Humanoid"][1] == "PvP" and migrated.ruleSets["target:Humanoid"][2] == "PvP")
 assert(migrated.floatingMenu.direction == "RIGHT" and migrated.floatingMenu.keepOpen)
 ForeverGearSwitcherButton:click("RightButton")
 settings = ForeverGearSwitcherWindow
-settings.rows.biome.link:click()
-assert(settings.assignmentsTab.activePage == settings.assignmentsTab.biomes)
-editor = settings.assignmentsTab.biomes
-biomeRow("desert"):click()
-assert(editor.setDropdowns[1].text == "Dunes" and editor.setDropdowns[2].text == "Dunes")
-editor.setDropdowns[2]:click()
+local desert = rule("biome:desert")
+assert(desert.cells[1].text == "Dunes" and desert.cells[2].text == "Dunes")
+desert.cells[2]:click()
 choices["|T2:16:16|t Forest"]()
-assert(migrated.biomeSets.desert[1] == "Dunes" and migrated.biomeSets.desert[2] == "Forest")
+assert(migrated.ruleSets["biome:desert"][1] == "Dunes" and migrated.ruleSets["biome:desert"][2] == "Forest")
 specGroup = 2
 events:fire("OnEvent", "ACTIVE_TALENT_GROUP_CHANGED")
 assert(equipped == 2)
 specCount, specGroup = 1, 1
 events:fire("OnEvent", "PLAYER_TALENT_UPDATE")
-assert(not editor.setDropdowns[2]:IsShown() and not editor.specHeaders[2]:IsShown() and not editor.specEnabled)
+assert(not desert.cells[2]:IsShown() and not settings.secondaryHeader:IsShown() and not desert.copy:IsShown())
 specCount, specGroup = 2, 1
-settings.rulesTab.tab:click()
-settings.rows.zone.link:click()
-assert(settings.assignmentsTab.activePage == settings.assignmentsTab.zones)
-settings.rulesTab.tab:click()
-settings.rows.target.link:click()
-assert(settings.assignmentsTab.activePage == settings.assignmentsTab.target)
-assert(settings.assignmentsTab.target.rows.Humanoid.setDropdowns[2].text == "PvP")
+events:fire("OnEvent", "PLAYER_TALENT_UPDATE")
+assert(rule("zone:alteracValley").cells[2].text == "Forest" and rule("target:Humanoid").cells[2].text == "PvP")
+assert(desert.cells[2]:IsShown() and desert.copy:IsShown())
 
 -- A deleted set is removed from every spec and rule, even when the editor is open.
-migrated.targetSets.Humanoid[2] = "Dunes"
+migrated.ruleSets["target:Humanoid"][2] = "Dunes"
 migrated.ruleSets.mounted[1] = "Dunes"
 local oldIDs = C_EquipmentSet.GetEquipmentSetIDs
 C_EquipmentSet.GetEquipmentSetIDs = function() return nil end
 events:fire("OnEvent", "EQUIPMENT_SETS_CHANGED")
-assert(migrated.biomeSets.desert[1] == "Dunes")
+assert(migrated.ruleSets["biome:desert"][1] == "Dunes")
 C_EquipmentSet.GetEquipmentSetIDs = function() return { 2, 3 } end
 events:fire("OnEvent", "EQUIPMENT_SETS_CHANGED")
-assert(not migrated.biomeSets.desert[1] and migrated.biomeSets.desert[2] == "Forest")
+assert(not migrated.ruleSets["biome:desert"][1] and migrated.ruleSets["biome:desert"][2] == "Forest")
 assert(not migrated.ruleSets.fallback[2] and migrated.ruleSets.fallback[1] == "PvP")
-assert(not migrated.ruleSets.mounted[1] and not migrated.targetSets.Humanoid[2])
-assert(settings.assignmentsTab.target.rows.Humanoid.setDropdowns[2].text == "None")
-settings.rows.biome.link:click()
-editor = settings.assignmentsTab.biomes
-biomeRow("desert"):click()
-assert(editor.setDropdowns[1].text == "None" and editor.setDropdowns[2].text == "Forest")
+assert(not migrated.ruleSets.mounted and not migrated.ruleSets["target:Humanoid"][2])
+assert(rule("target:Humanoid").cells[2].text == "None")
+assert(desert.cells[1].text == "None" and desert.cells[2].text == "Forest")
 C_EquipmentSet.GetEquipmentSetIDs = oldIDs
 
 -- Long and multiline status text expands the header rather than covering the tabs.
@@ -1069,7 +1134,7 @@ settings.rulesTab.tab:click()
 local previousHeight = settings:GetHeight()
 zone = string.rep("Long zone ", 40) .. "\nsecond line"
 migrated.biomeOverrides[zone] = { desert = true }
-migrated.biomeSets.desert[1] = "Forest"
+migrated.ruleSets["biome:desert"][1] = "Forest"
 events:fire("OnUpdate", 0.5)
 assert(settings.equippedStatus.wordWrap and settings.suggestedStatus.wordWrap)
 assert(settings.suggestedStatus.text:find(zone, 1, true))
@@ -1082,7 +1147,7 @@ assert(settings:GetHeight() > previousHeight)
 
 local onlyTargets = { schemaVersion = 4, targetSets = { Undead = "Forest" } }
 loadAddon(onlyTargets)
-assert(onlyTargets.targetSets.Undead[1] == "Forest" and onlyTargets.targetSets.Undead[2] == "Forest")
+assert(onlyTargets.ruleSets["target:Undead"][1] == "Forest" and onlyTargets.ruleSets["target:Undead"][2] == "Forest")
 
 do
     local casting, channeling, calls = false, false, {}
@@ -1194,44 +1259,70 @@ end
 
 do
     local menus = { schemaVersion = 5, floatingButton = true,
+        setOrder = { "Forest", "PvP", "Dunes" },
         minimapMenu = { direction = "RIGHT" }, floatingMenu = { direction = "UP" } }
     loadAddon(menus)
-    assert(menus.minimapMenu.anchor == "RIGHT" and menus.floatingMenu.anchor == "UP")
+    assert(menus.minimapMenu.buttonAnchor == "RIGHT" and menus.minimapMenu.listAnchor == "LEFT")
+    assert(menus.floatingMenu.buttonAnchor == "TOP" and menus.floatingMenu.listAnchor == "BOTTOM")
+    assert(menus.minimapMenu.setOrder[1] == "Forest" and menus.floatingMenu.setOrder[1] == "Forest")
+    assert(menus.minimapMenu.setOrder ~= menus.floatingMenu.setOrder)
     local minimap, floating = ForeverGearSwitcherButton, ForeverGearSwitcherFloatingButton
     minimap:click("RightButton")
     settings = ForeverGearSwitcherWindow
     settings.buttonsTab.tab:click()
     local mapOptions, floatingOptions = settings.minimapMenu, settings.floatingMenu
-    mapOptions.anchor.UP:click()
     minimap:click("LeftButton")
-    local first, second, third = find("itemName", "Dunes"), find("itemName", "Forest"), find("itemName", "PvP")
+    local first, second, third = find("itemName", "Forest"), find("itemName", "PvP"), find("itemName", "Dunes")
     local menu = first.parent
-    assert(menu.point[2] == minimap and menu.point[3] == "TOP")
-    assert(second.point[2] > first.point[2] and second.point[3] == first.point[3])
-    assert(mapOptions.anchor.UP.selected:IsShown() and not mapOptions.anchor.RIGHT.selected:IsShown())
-
-    -- Changing flow while the menu is open keeps its anchor and repositions the tiles.
-    mapOptions.direction.LEFT:click()
-    assert(menu:IsShown() and menu.point[3] == "TOP" and second.point[2] < first.point[2])
-    assert(menus.floatingMenu.anchor == "UP" and menus.floatingMenu.direction == "UP")
-    floatingOptions.anchor.DOWNLEFT:click()
-    floatingOptions.direction.DOWNRIGHT:click()
-    floating:click("LeftButton")
-    assert(menu.point[2] == floating and menu.point[3] == "BOTTOMLEFT")
-    assert(second.point[2] > first.point[2] and second.point[3] < first.point[3])
-
-    -- A diagonal flow near an edge wraps without stacking tiles.
-    floating.x = 1190
-    floatingOptions.display:click()
-    choices["Icons and names"]()
-    assert(menu.point[3] == "BOTTOMLEFT")
-    for _, pair in ipairs({ { first, second }, { first, third }, { second, third } }) do
-        assert(pair[1].point[2] ~= pair[2].point[2] or pair[1].point[3] ~= pair[2].point[3])
+    local points = { "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }
+    for _, buttonPoint in ipairs(points) do
+        mapOptions.buttonAnchor[buttonPoint]:click()
+        for _, listPoint in ipairs(points) do
+            mapOptions.listAnchor[listPoint]:click()
+            assert(menu.point[1] == listPoint and menu.point[2] == minimap and menu.point[3] == buttonPoint)
+            assert(menu.point[4] == 0 and menu.point[5] == 0)
+            assert(second.point[2] > first.point[2] and second.point[3] == first.point[3])
+        end
     end
+    mapOptions.buttonAnchor.CENTER:click()
+    mapOptions.listAnchor.CENTER:click()
+    mapOptions.keepOpen:click()
+    choices["Keep list open"]()
+    equipped = nil
+    first:click("RightButton")
+    assert(not menu:IsShown() and not equipped)
+    minimap:click("LeftButton")
+    mapOptions.buttonAnchor.TOP:click()
+    mapOptions.listAnchor.LEFT:click()
+    assert(mapOptions.buttonAnchor.TOP.selected:IsShown() and not mapOptions.buttonAnchor.RIGHT.selected:IsShown())
+    assert(mapOptions.listAnchor.LEFT.selected:IsShown() and not mapOptions.listAnchor.TOP.selected:IsShown())
+    mapOptions.direction:click()
+    for option in pairs(choices) do
+        assert(option == "Up" or option == "Down" or option == "Left" or option == "Right")
+    end
+    for _, flow in ipairs({ { "Up", 3, 1 }, { "Down", 3, -1 }, { "Right", 2, 1 }, { "Left", 2, -1 } }) do
+        mapOptions.direction:click()
+        choices[flow[1]]()
+        local axis, sign = flow[2], flow[3]
+        mapOptions.reverse:click()
+        choices["As on Sets"]()
+        assert((third.point[axis] - first.point[axis]) * sign > 0 and first.point[5 - axis] == third.point[5 - axis])
+        mapOptions.reverse:click()
+        choices.Reversed()
+        assert((third.point[axis] - first.point[axis]) * sign < 0 and first.point[5 - axis] == third.point[5 - axis])
+        assert(menu:IsShown() and menu.point[1] == "LEFT" and menu.point[3] == "TOP")
+    end
+    assert(menus.floatingMenu.direction == "UP" and not menus.floatingMenu.reverse)
+    floatingOptions.buttonAnchor.BOTTOMLEFT:click()
+    floatingOptions.listAnchor.TOPRIGHT:click()
+    floating:click("LeftButton")
+    assert(menu.point[1] == "TOPRIGHT" and menu.point[2] == floating and menu.point[3] == "BOTTOMLEFT")
+    assert(second.point[2] == first.point[2] and second.point[3] > first.point[3])
     loadAddon(menus)
-    assert(menus.minimapMenu.anchor == "UP" and menus.minimapMenu.direction == "LEFT")
-    assert(menus.floatingMenu.anchor == "DOWNLEFT" and menus.floatingMenu.direction == "DOWNRIGHT")
-    assert(menus.minimapMenu.layout == "LEGACY" and menus.floatingMenu.layout == "LEGACY")
+    assert(menus.minimapMenu.buttonAnchor == "TOP" and menus.minimapMenu.listAnchor == "LEFT")
+    assert(menus.minimapMenu.direction == "LEFT" and menus.minimapMenu.reverse)
+    assert(menus.floatingMenu.buttonAnchor == "BOTTOMLEFT" and menus.floatingMenu.listAnchor == "TOPRIGHT")
+    assert(menus.floatingMenu.direction == "UP" and not menus.floatingMenu.reverse)
 end
 
 do
@@ -1243,47 +1334,38 @@ do
     settings = ForeverGearSwitcherWindow
     settings.buttonsTab.tab:click()
     local options = settings.floatingMenu
-    assert(options.layout.text == "Previous layout" and not settings.minimapMenu.anchor.UP.enabled)
-    settings.minimapMenu.anchor.UP:click()
-    assert(profile.minimapMenu.anchor == "DOWN")
-    options.layout:click()
-    choices.Row()
-    assert(profile.floatingMenu.layout == "ROW" and not options.direction.UP:IsShown())
+    assert(options.direction.text == "Down" and not settings.minimapMenu.buttonAnchor.TOP.enabled)
+    settings.minimapMenu.buttonAnchor.TOP:click()
+    assert(profile.minimapMenu.buttonAnchor == "BOTTOM")
+    options.direction:click()
+    choices.Right()
     floating:click("LeftButton")
     local first, second, third = find("itemName", "Dunes"), find("itemName", "Forest"), find("itemName", "PvP")
     local menu = first.parent
     assert(menu.point[3] == "TOPRIGHT" and second.point[2] > first.point[2] and second.point[3] == first.point[3])
-    options.layout:click()
-    choices.Column()
-    assert(second.point[2] == first.point[2] and second.point[3] > first.point[3])
-    options.layout:click()
-    choices.Row()
-    for _, anchor in ipairs({
-        { "UPLEFT", "TOPLEFT" }, { "UP", "TOP" }, { "UPRIGHT", "TOPRIGHT" },
-        { "LEFT", "LEFT" }, { "RIGHT", "RIGHT" },
-        { "DOWNLEFT", "BOTTOMLEFT" }, { "DOWN", "BOTTOM" }, { "DOWNRIGHT", "BOTTOMRIGHT" },
-    }) do
-        options.anchor[anchor[1]]:click()
-        assert(menu.point[3] == anchor[2])
-        assert(first.point[2] ~= second.point[2] or first.point[3] ~= second.point[3])
-    end
-    options.anchor.UPRIGHT:click()
+    -- Wrapping and edge mirroring do not change the chosen flow or persisted anchors.
     floating.x, floating.y = 1145, 400
     options.display:click()
     choices["Icons only"]()
-    assert(second.point[2] == first.point[2] and second.point[3] > first.point[3])
+    assert(second.point[2] == first.point[2] and first.point[3] > second.point[3] and second.point[3] > third.point[3])
+    options.reverse:click()
+    choices.Reversed()
+    assert(first.point[3] < second.point[3] and second.point[3] < third.point[3])
     floating.x = 1190
     options.display:click()
     choices["Icons only"]()
-    assert(menu.point[3] == "TOPLEFT")
+    assert(menu.point[1] == "BOTTOMRIGHT" and menu.point[3] == "TOPLEFT" and first.point[2] > third.point[2])
     settings.floatingButton:click(false)
-    assert(not options.anchor.UP.enabled and not options.layout.enabled and not settings.buttonLocked.enabled)
-    options.anchor.DOWN:click()
-    assert(profile.floatingMenu.anchor == "UPRIGHT")
+    assert(not options.buttonAnchor.TOP.enabled and not options.listAnchor.CENTER.enabled and not options.direction.enabled)
+    assert(not options.reverse.enabled and not settings.buttonLocked.enabled)
+    options.buttonAnchor.BOTTOM:click()
+    assert(profile.floatingMenu.buttonAnchor == "TOPRIGHT")
     settings.floatingButton:click(true)
-    assert(options.anchor.UP.enabled and options.layout.enabled and settings.buttonLocked.enabled)
+    assert(options.buttonAnchor.TOP.enabled and options.listAnchor.CENTER.enabled and options.direction.enabled)
+    assert(options.reverse.enabled and settings.buttonLocked.enabled)
     loadAddon(profile)
-    assert(profile.floatingMenu.layout == "ROW" and profile.floatingMenu.anchor == "UPRIGHT")
+    assert(profile.floatingMenu.direction == "RIGHT" and profile.floatingMenu.buttonAnchor == "TOPRIGHT")
+    assert(profile.floatingMenu.listAnchor == "BOTTOMLEFT" and profile.floatingMenu.reverse)
 
     floating = ForeverGearSwitcherFloatingButton
     floating.x, floating.y = 50, 30
@@ -1322,38 +1404,31 @@ do
     gear = ForeverGearSwitcherButton
     gear:click("RightButton")
     settings = ForeverGearSwitcherWindow
-    settings.rows.target.link:click()
-    local target = settings.assignmentsTab.target
     events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
-    assert(equipped == 1 and not target.specEnabled)
+    assert(equipped == 1 and rule("target:Humanoid").mode.text == "Override: auto-equip")
+    assert(rule("biome:desert").mode.text == "Override: suggest")
     equipped = nil
-    target.rows.Humanoid.mode:click()
+    rule("target:Humanoid").mode:click()
     choices["Override: suggest"]()
     assert(not equipped and settings.suggestedStatus.text:find("Humanoid"))
-    target.rows.Humanoid.mode:click()
+    rule("target:Humanoid").mode:click()
     choices["Override: ignore"]()
-    assert(equipped == 2 and profile.entryModes.target.Humanoid == "ignore")
-    settings.assignmentsTab.zones.tab:click()
-    editor = settings.assignmentsTab.zones
-    biomeRow("user1"):click()
-    editor.mode:click()
+    assert(equipped == 2 and profile.suggestChangesByRule["target:Humanoid"] == "ignore")
+    rule("zone:user1").mode:click()
     choices["Override: ignore"]()
     assert(equipped == 2 and settings.suggestedStatus.text:find("Desert"))
-    settings.assignmentsTab.biomes.tab:click()
-    editor = settings.assignmentsTab.biomes
-    biomeRow("desert"):click()
-    editor.mode:click()
+    rule("biome:desert").mode:click()
     choices["Override: auto-equip"]()
-    assert(equipped == 1 and profile.entryModes.biome.desert == false)
-    editor.mode:click()
+    assert(equipped == 1 and profile.suggestChangesByRule["biome:desert"] == false)
+    rule("biome:desert").mode:click()
     choices["Override: ignore"]()
     assert(equipped == 3)
-    editor.mode:click()
-    choices["Rule behavior"]()
-    assert(profile.entryModes.biome.desert == nil and settings.suggestedStatus.text:find("Desert"))
+    rule("biome:desert").mode:click()
+    choices["Global behavior"]()
+    assert(profile.suggestChangesByRule["biome:desert"] == nil and equipped == 1)
     loadAddon(profile)
-    assert(profile.entryModes.target.Humanoid == "ignore" and profile.entryModes.zone.user1 == "ignore")
-    assert(profile.suggestChangesByRule.target == false and profile.suggestChangesByRule.biome == true)
+    assert(profile.suggestChangesByRule["target:Humanoid"] == "ignore" and profile.suggestChangesByRule["zone:user1"] == "ignore")
+    assert(not profile.entryModes and not profile.suggestChangesByRule.biome)
 end
 
 do
@@ -1369,18 +1444,21 @@ do
     gear = ForeverGearSwitcherButton
     gear:click("RightButton")
     settings = ForeverGearSwitcherWindow
-    settings.rows.zone.link:click()
-    editor = settings.assignmentsTab.zones
+    catalogue = settings.eventsTab
+    catalogue.tab:click()
+    editor = catalogue.zones
     local caerDarrow = biomeRow("caerDarrow")
     caerDarrow:click()
     assert(zoneRow("Caer Darrow").check:GetChecked() and not zoneRow("Western Plaguelands").check:GetChecked())
-    assert(editor.setDropdowns[1].text == "None" and not editor.removeGroup:IsShown())
-    editor.setDropdowns[1]:click()
+    assert(not caerDarrow.check:GetChecked() and not editor.removeGroup:IsShown())
+    caerDarrow.check:click(true)
+    settings.rulesTab.tab:click()
+    rule("zone:caerDarrow").cells[1]:click()
     choices["|T1:16:16|t Dunes"]()
     assert(equipped == 3)
-    editor.biomeList.scroll.hovered = true
-    drag(caerDarrow, biomeRow("user2"), true, editor.biomeList.dropMarker)
-    assert(equipped == 1 and profile.zoneOrder[1] == "caerDarrow")
+    dragRule("zone:caerDarrow", "zone:user2", true)
+    assert(equipped == 1 and profile.ruleOrder[1] == "zone:caerDarrow")
+    catalogue.tab:click()
     biomeRow("user2"):click()
     editor.editGroup:click()
     local input
@@ -1389,32 +1467,28 @@ do
     end
     input:SetText("Renamed route")
     input:fire("OnEnterPressed")
-    assert(profile.customBiomes[1].label == "Renamed route" and profile.biomeSets.user2[1] == "PvP")
-    assert(profile.biomeOverrides["Caer Darrow"].user2 and profile.entryModes.zone.user2 == false)
+    assert(rule("zone:user2").label.text:find("Renamed route") and profile.ruleSets["zone:user2"][1] == "PvP")
+    assert(profile.biomeOverrides["Caer Darrow"].user2 and profile.suggestChangesByRule["zone:user2"] == false)
     editor.removeGroup:click()
     choices["Remove Renamed route"]()
-    assert(#profile.customBiomes == 0 and not profile.biomeSets.user2 and profile.entryModes.zone.user2 == nil)
+    assert(#profile.customBiomes == 0 and not profile.ruleSets["zone:user2"] and profile.suggestChangesByRule["zone:user2"] == nil)
     assert(not profile.biomeOverrides["Caer Darrow"].user2 and not biomeRow("user2"))
-    assert(profile.zoneOrder[2] == "alteracValley")
-
-    settings.rows.zone.specToggles[1]:click()
-    settings.assignmentsTab.biomes.tab:click()
-    editor = settings.assignmentsTab.biomes
+    assert(not rule("zone:user2"):IsShown() and profile.ruleOrder[2] == "zone:plaguelands")
+    biomeRow("caerDarrow").check:click(false)
+    biomeRow("plaguelands").check:click(false)
     assert(equipped == 2)
-    editor.biomeList.scroll.hovered = true
-    drag(biomeRow("desert"), biomeRow("forest"), true, editor.biomeList.dropMarker)
-    assert(equipped == 1 and profile.biomeOrder[1] == "desert")
-    local target = settings.assignmentsTab.target
-    target.tab:click()
-    target.scroll.hovered = true
-    drag(target.rows.Undead, target.rows.Beast, true, target.dropMarker)
-    assert(profile.targetOrder[2] == "Undead" and profile.targetOrder[3] == "Beast")
+    catalogue.target.tab:click()
+    catalogue.target.rows.Undead.check:click(true)
+    settings.rulesTab.tab:click()
+    dragRule("biome:desert", "biome:forest", true)
+    assert(equipped == 1 and profile.ruleOrder[1] == "biome:desert")
+    dragRule("target:Undead", "biome:forest", true)
     loadAddon(profile)
-    assert(profile.biomeOrder[1] == "desert" and profile.zoneOrder[1] == "caerDarrow")
-    assert(profile.targetOrder[2] == "Undead" and profile.biomeOverrides["Caer Darrow"].caerDarrow)
+    assert(table.concat(profile.ruleOrder, ",") == "biome:desert,target:Undead,biome:forest,swimming,mounted,fallback")
+    assert(profile.ruleSets["zone:caerDarrow"][1] == "Dunes" and profile.biomeOverrides["Caer Darrow"].caerDarrow)
 end
 
--- Classifications overlap with creature types; the Target drag order decides which assignment wins.
+-- Classifications overlap with creature types and compete in the same list as all other rules.
 do
     local classification = "rareelite"
     UnitClassification = function(unit) assert(unit == "target"); return classification end
@@ -1424,34 +1498,176 @@ do
     events = loadAddon(profile)
     events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
     assert(equipped == 1)
-    local elite = profile.targetOrder
-    assert(elite[#elite] == "Rare" and elite[#elite - 1] == "Elite" and elite[#elite - 3] == "World boss")
+    assert(profile.ruleOrder[1] == "target:Humanoid" and profile.ruleOrder[2] == "target:Rare")
     ForeverGearSwitcherButton:click("RightButton")
     settings = ForeverGearSwitcherWindow
-    local target = settings.assignmentsTab.target
-    settings.rows.target.link:click()
+    local target = settings.eventsTab.target
+    settings.eventsTab.tab:click()
+    target.tab:click()
     assert(target.current.text == "Current target: Humanoid, Rare elite, Elite, Rare")
     assert(target.rows.Rare.current:IsShown() and target.rows.Elite.current:IsShown())
     assert(not target.rows["World boss"].current:IsShown() and not target.rows.Beast.current:IsShown())
-    target.scroll.hovered = true
-    drag(target.rows.Rare, target.rows.Humanoid, true, target.dropMarker)
+    assert(target.rows.Rare.check:GetChecked() and not target.rows.Elite.check:GetChecked())
+    target.rows.Elite.check:click(true)
+    settings.rulesTab.tab:click()
+    rule("target:Elite").cells[1]:click()
+    choices["|T3:16:16|t PvP"]()
+    dragRule("target:Rare", "target:Humanoid", true)
     assert(equipped == 2 and settings.suggestedStatus.text:find("Target: Rare"))
-    target.rows.Rare.mode:click()
+    rule("target:Rare").mode:click()
     choices["Override: ignore"]()
     assert(equipped == 1)
-    target.rows.Rare.mode:click()
-    choices["Rule behavior"]()
+    rule("target:Rare").mode:click()
+    choices["Global behavior"]()
     assert(equipped == 2)
+    settings.eventsTab.tab:click()
     classification = "normal"
     events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
     assert(equipped == 1 and not target.rows.Rare.current:IsShown())
     classification, creature = "elite", nil
-    profile.targetSets.Elite = { "PvP" }
     events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
     assert(equipped == 3 and target.current.text == "Current target: Elite")
     loadAddon(profile)
-    assert(profile.targetOrder[1] == "Beast" and profile.targetOrder[2] == "Rare")
+    assert(profile.ruleOrder[1] == "target:Rare" and profile.ruleOrder[2] == "target:Humanoid")
     UnitClassification, creature = nil, nil
+end
+
+-- Old category and entry priorities become a single order. An individual event can cross both boundaries.
+do
+    zone, subzone, creature, specGroup, mounted, equipped = "Tanaris", "", "Humanoid", 1, true, nil
+    local profile = {
+        schemaVersion = 7, enabled = true, suggestChanges = true,
+        ruleOrder = { "biome", "mounted", "target", "zone", "swimming" },
+        biomeOrder = { "desert", "wasteland" }, biomeEnabled = { false, true },
+        biomeSets = { wasteland = { "Forest", "Forest" }, desert = { "Dunes", "Dunes" } },
+        targetSets = { Humanoid = { "Forest", "Forest" } }, ruleSets = { mounted = { "PvP" } },
+        suggestChangesByRule = { biome = true, mounted = false, target = false },
+        entryModes = { biome = { desert = false } },
+        minimapMenu = { layout = "ROW", anchor = "DOWNLEFT" },
+        floatingMenu = { layout = "COLUMN", anchor = "UPRIGHT" },
+    }
+    events = loadAddon(profile)
+    events:fire("OnUpdate", 0.5)
+    assert(equipped == 3 and profile.minimapMenu.direction == "LEFT" and profile.floatingMenu.direction == "UP")
+    assert(table.concat(profile.ruleOrder, ",") == "biome:desert,biome:wasteland,mounted,target:Humanoid,swimming,fallback")
+    specGroup = 2
+    events:fire("OnEvent", "ACTIVE_TALENT_GROUP_CHANGED")
+    assert(equipped == 1)
+    ForeverGearSwitcherButton:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    assert(rule("biome:desert").cells[1].text == "Off: Dunes" and rule("biome:wasteland").mode.text == "Override: suggest")
+    dragRule("target:Humanoid", "biome:desert", true)
+    assert(equipped == 2)
+    dragRule("mounted", "biome:desert", true)
+    creature = nil
+    events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
+    assert(equipped == 3)
+    mounted = false
+    events:fire("OnUpdate", 0.5)
+    assert(equipped == 1)
+    loadAddon(profile)
+    assert(table.concat(profile.ruleOrder, ",") == "target:Humanoid,mounted,biome:desert,biome:wasteland,swimming,fallback")
+    assert(profile.suggestChangesByRule["biome:desert"] == false and profile.ruleSets["biome:desert"].off[1])
+end
+
+-- Unchecking every event, including the fallback, is persistent and stops switching without clearing choices.
+do
+    zone, specGroup, mounted, equipped = "Tanaris", 1, true, nil
+    local profile = { schemaVersion = 7, enabled = true, ruleSets = { mounted = { "PvP" }, fallback = { "Forest" } },
+        suggestChangesByRule = { mounted = false } }
+    events = loadAddon(profile)
+    ForeverGearSwitcherButton:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    catalogue = settings.eventsTab
+    catalogue.tab:click()
+    for _, key in ipairs({ "swimming", "mounted", "fallback" }) do catalogue.checks[key]:click(false) end
+    assert(settings.rulesTab.empty:IsShown() and not settings.fallbackRow:IsShown() and not rule("mounted"):IsShown())
+    equipped = nil
+    events = loadAddon(profile)
+    events:fire("OnUpdate", 0.5)
+    assert(not equipped and #profile.ruleOrder == 0)
+    ForeverGearSwitcherButton:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    settings.eventsTab.tab:click()
+    settings.eventsTab.checks.fallback:click(true)
+    assert(equipped == 2 and settings.fallbackRow:IsShown())
+    settings.eventsTab.checks.mounted:click(true)
+    assert(equipped == 3 and rule("mounted").mode.text == "Override: auto-equip")
+    assert(table.concat(profile.ruleOrder, ",") == "mounted,fallback")
+    mounted = false
+end
+
+-- Each raid starts with its own zone, including for players who previously edited that zone's biomes.
+do
+    zone, subzone, equipped = "Nowhere", "", nil
+    local profile = { schemaVersion = 7, enabled = true,
+        biomeOverrides = { Naxxramas = { forest = true, plaguelands = true } } }
+    events = loadAddon(profile)
+    ForeverGearSwitcherButton:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    catalogue = settings.eventsTab
+    catalogue.tab:click()
+    editor = catalogue.zones
+    local raids = {
+        "Barrow Deeps", "Blackwing Lair", "Hyjal Summit", "Molten Core", "Naxxramas", "Onyxia's Lair",
+        "Ruins of Ahn'Qiraj", "Temple of Ahn'Qiraj", "Zul'Gurub",
+    }
+    for _, name in ipairs(raids) do
+        local raid
+        for _, row in ipairs(editor.biomeRows) do
+            if row.label.text == name then raid = row end
+        end
+        assert(raid and not raid.check:GetChecked(), name)
+        raid.check:click(true)
+        assert(zoneRow(name).check:GetChecked() and editor.reset:IsShown() and not editor.removeGroup:IsShown())
+        settings.rulesTab.tab:click()
+        rule("zone:" .. raid.key).cells[1]:click()
+        choices["|T1:16:16|t Dunes"]()
+        catalogue.tab:click()
+    end
+    assert(settings.rulesTab.content:GetHeight() > settings.rulesTab.scroll:GetHeight())
+    assert(editor.biomeList.scroll:GetVerticalScroll() > 0)
+    for _, name in ipairs(raids) do
+        zone, subzone, equipped = name, "Inside the raid", nil
+        events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
+        assert(equipped == 1 and settings.suggestedStatus.text:find("Zones: " .. name, 1, true), name)
+    end
+    for _, alias in ipairs({ "The Barrow Deeps", "Ahn'Qiraj", "Ahn'Qiraj Temple" }) do
+        zone, equipped = alias, nil
+        events:fire("OnEvent", "ZONE_CHANGED_NEW_AREA")
+        assert(equipped == 1, alias)
+    end
+    biomeRow("naxxramas"):click()
+    zoneRow("Naxxramas").check:click(false)
+    zone, subzone, equipped = "Naxxramas", "", nil
+    events = loadAddon(profile)
+    events:fire("OnUpdate", 0.5)
+    assert(not equipped and profile.biomeOverrides.Naxxramas.forest and profile.biomeOverrides.Naxxramas.plaguelands)
+    ForeverGearSwitcherButton:click("RightButton")
+    settings = ForeverGearSwitcherWindow
+    settings.eventsTab.tab:click()
+    editor = settings.eventsTab.zones
+    biomeRow("naxxramas"):click()
+    editor.reset:click()
+    assert(equipped == 1 and profile.biomeOverrides.Naxxramas.forest and not profile.biomeOverrides.Naxxramas.city)
+end
+
+-- Dismissal and Auto-equip are scoped to one event, even for overlapping entries with the very same set.
+do
+    zone, equipped = "Alterac Valley", nil
+    local profile = { schemaVersion = 7, enabled = true, suggestChanges = true, floatingButton = true,
+        suggestionMethod = "SWITCH", biomeSets = { alteracValley = { "PvP" }, battlegrounds = { "PvP" } } }
+    events = loadAddon(profile)
+    events:fire("OnUpdate", 0.5)
+    gear = ForeverGearSwitcherFloatingButton
+    assert(gear.switch:IsShown() and suggestedTooltip(gear):find("Zones: Alterac Valley") and not equipped)
+    gear.switch:click("RightButton")
+    assert(gear.switch:IsShown() and suggestedTooltip(gear):find("Battlegrounds") and not equipped)
+    shift = true
+    gear.switch:click("LeftButton")
+    shift = false
+    assert(equipped == 3 and profile.suggestChangesByRule["zone:battlegrounds"] == false)
+    assert(profile.suggestChangesByRule["zone:alteracValley"] == nil and not gear.switch:IsShown())
 end
 
 print("Gear switcher scenarios passed")
