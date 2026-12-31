@@ -446,6 +446,11 @@ local classificationEntries = {
 for _, name in ipairs(zoneData.targetTypes) do registerEntry("target", name) end
 for _, name in ipairs(targetClasses) do registerEntry("target", name) end
 
+-- Unit data is unreadable while a hardware event handles a target change; such values can't key tables.
+local function unreadable(value)
+    return type(issecretvalue) == "function" and issecretvalue(value)
+end
+
 -- Clients without type IDs can return additional or localized names.
 local function rememberTarget(name)
     if validSetName(name) and not ruleByKey["target:" .. name] then
@@ -466,6 +471,7 @@ end
 local function currentCreature()
     if type(UnitCreatureType) ~= "function" then return end
     local name, id = UnitCreatureType("target")
+    if unreadable(name) or unreadable(id) then return end
     return zoneData.targetTypes[id] or validSetName(name)
 end
 
@@ -477,7 +483,8 @@ local function currentTargetEntries()
         entries[#entries + 1], matched[creature] = creature, true
     end
     if type(UnitClassification) == "function" then
-        for _, entry in ipairs(classificationEntries[UnitClassification("target")] or {}) do
+        local classification = UnitClassification("target")
+        for _, entry in ipairs(not unreadable(classification) and classificationEntries[classification] or {}) do
             if not matched[entry] then entries[#entries + 1], matched[entry] = entry, true end
         end
     end
