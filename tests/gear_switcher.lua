@@ -5,7 +5,7 @@ local function noop() end
 for method in ([[
     SetFrameStrata SetFrameLevel SetClampedToScreen SetBackdropColor SetBackdropBorderColor
     SetHighlightTexture SetAllPoints SetTextColor SetJustifyH SetVertexColor SetBlendMode SetRotation
-    SetColorTexture SetAlpha SetMovable SetUserPlaced SetScrollChild EnableMouse EnableMouseWheel RegisterForDrag
+    SetColorTexture SetMovable SetUserPlaced SetScrollChild EnableMouseWheel RegisterForDrag
     RegisterForClicks StartMoving StopMovingOrSizing SetAutoFocus SetMaxLetters ClearFocus SetFocus
 ]]):gmatch("%S+") do
     widget[method] = noop
@@ -48,6 +48,8 @@ end
 function widget:SetChecked(value) self.checked = value end
 function widget:GetChecked() return self.checked end
 function widget:SetEnabled(value) self.enabled = value end
+function widget:SetAlpha(value) self.alpha = value end
+function widget:EnableMouse(value) self.mouseEnabled = value end
 function widget:SetVerticalScroll(value) self.verticalScroll = value end
 function widget:GetVerticalScroll() return self.verticalScroll or 0 end
 function widget:SetHorizontalScroll(value) self.horizontalScroll = value end
@@ -436,24 +438,51 @@ catalogue.tab:click()
 biomeRow("forest"):click()
 zoneRow("Tanaris").check:click(true)
 assert(equipped == 2)
-local order = settings.setsTab
-order.tab:click()
-checkTab(settings, order)
-order.scroll.hovered = true
-drag(order.rows[1], order.rows[3], false, order.dropMarker)
-assert(table.concat(db.minimapMenu.setOrder, ",") == "Forest,Travel,Dunes" and equipped == 2)
-order.orderSelector:click()
-choices["Floating button"]()
-assert(order.rows[1].value == "Dunes")
-drag(order.rows[3], order.rows[1], true, order.dropMarker)
-assert(table.concat(db.floatingMenu.setOrder, ",") == "Travel,Dunes,Forest")
 do
+    local page = settings.setsTab
+    local map, floating = page.minimap, page.floating
+    page.tab:click()
+    checkTab(settings, page)
+    assert(not page.orderSelector and map:IsShown() and floating:IsShown())
+    map.scroll.hovered = true
+    drag(map.rows[1], map.rows[3], false, map.dropMarker)
+    assert(table.concat(db.minimapMenu.setOrder, ",") == "Forest,Travel,Dunes" and equipped == 2)
+    assert(floating.rows[1].value == "Dunes")
+    map.scroll.hovered, floating.scroll.hovered = false, true
+    drag(floating.rows[3], floating.rows[1], true, floating.dropMarker)
+    assert(table.concat(db.floatingMenu.setOrder, ",") == "Travel,Dunes,Forest")
+    assert(map.rows[1].value == "Forest")
+    floating.rows[2].autoEquip:click(true)
+    assert(map.rows[3].autoEquip.checked and not map.rows[2].autoEquip.checked)
+    map.rows[3].autoEquip:click(false)
+    assert(not floating.rows[2].autoEquip.checked)
+
+    local function checkList(list, enabled, first)
+        assert(list:IsShown() and list.alpha == (enabled and 1 or 0.5))
+        assert(list.rows[1].value == first)
+        for _, row in ipairs(list.rows) do
+            assert(row.enabled == enabled and row.mouseEnabled == enabled and row.autoEquip.enabled == enabled)
+        end
+    end
+    for _, buttons in ipairs({ { false, true }, { false, false }, { true, false }, { true, true } }) do
+        settings.buttonsTab.tab:click()
+        settings.minimapButton:click(buttons[1])
+        settings.floatingButton:click(buttons[2])
+        page.tab:click()
+        checkList(map, buttons[1], "Forest")
+        checkList(floating, buttons[2], "Travel")
+        if not buttons[1] then
+            map.rows[1].autoEquip:click(true)
+            assert(not db.autoEquipSets.Forest)
+        end
+    end
+
     local getIDs = C_EquipmentSet.GetEquipmentSetIDs
     C_EquipmentSet.GetEquipmentSetIDs = function() return nil end
     events:fire("OnEvent", "EQUIPMENT_SETS_CHANGED")
     C_EquipmentSet.GetEquipmentSetIDs = getIDs
     events:fire("OnEvent", "EQUIPMENT_SETS_CHANGED")
-    assert(order.rows[1].value == "Travel" and db.minimapMenu.setOrder[1] == "Forest")
+    assert(floating.rows[1].value == "Travel" and map.rows[1].value == "Forest")
 end
 settings.rulesTab.tab:click()
 checkTab(settings, settings.rulesTab)
@@ -726,8 +755,8 @@ events:fire("OnUpdate", 0.5)
 assert(equipped == 1 and suggestions.suggestChanges and suggestions.suggestChangesByRule.mounted)
 ForeverGearSwitcherButton:click("RightButton")
 settings = ForeverGearSwitcherWindow
-order = settings.setsTab
-order.tab:click()
+settings.setsTab.tab:click()
+local order = settings.setsTab.minimap
 order.scroll.hovered = true
 drag(order.rows[1], order.rows[3], false, order.dropMarker)
 assert(order.rows[3].autoEquip.checked and not order.rows[1].autoEquip.checked)

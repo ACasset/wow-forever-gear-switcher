@@ -25,7 +25,7 @@ For manual installation, extract the `ForeverGearSwitcher` folder into your WoW 
 
 The first eligible match wins. For example, put **World boss** above **Mounted** and **Humanoid** below it. **Default gear** is optional and always comes last. **None** clears a set; **Off** keeps it but skips that spec.
 
-Your existing assignments become individual rules automatically, keeping their priority, spec choices and modes. Both buttons start with your previous set order.
+Your existing assignments become individual rules automatically, keeping their priority, spec choices and modes. Each button keeps its saved set order.
 
 The addon leaves your current gear unchanged if no rule matches and does not automatically remember or restore previous gear. Repeated notifications on battleground entry won't trigger duplicate successful gear requests. Deleted or renamed sets are cleared from assignments. Automatic changes blocked by casting or other temporary problems are retried; check the required items if a problem persists.
 
@@ -53,7 +53,9 @@ Choose which gear buttons to show on **Buttons**. Drag the minimap button around
 
 Use the two grids to choose the points that meet. For example, join **Button anchor** bottom right to **List anchor** top right to line up the right edges with the list below. The blue square in the example is the button. If the list covers the button, right-click any set to close it without equipping.
 
-Choose **Left**, **Right**, **Up** or **Down** for the flow. On **Sets**, choose a button and drag to arrange its sets. Reverse the order on **Buttons** without changing the flow or anchors. Old diagonal flows become up or down. Lists can wrap and flip near screen edges; scroll oversized lists with the mouse wheel, or hold Shift to scroll sideways.
+On **Sets**, drag names in the side-by-side **Minimap button** and **Floating button** lists to arrange each independently. A hidden button's list is grayed out until you show it again on **Buttons**. Checking a set in either list skips confirmation across all rules.
+
+Choose **Left**, **Right**, **Up** or **Down** for the flow. Reverse the order on **Buttons** without changing the flow or anchors. Old diagonal flows become up or down. Lists can wrap and flip near screen edges; scroll oversized lists with the mouse wheel, or hold Shift to scroll sideways.
 
 ## Combat
 

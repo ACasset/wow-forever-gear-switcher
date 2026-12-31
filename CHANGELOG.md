@@ -1,3 +1,8 @@
+## 3.1.0
+
+- Arrange your minimap and floating button lists side by side on **Sets**, without switching between them in a dropdown. Each list keeps its saved order.
+- Hidden buttons' lists are grayed out. Show the button on **Buttons** to edit its list again. Checking a set in either list still skips confirmation across all rules.
+
 ## 3.0.1
 
 - Fixed a Lua error that could appear when you changed targets while **Targets** rules were active.

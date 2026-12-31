@@ -33,7 +33,9 @@ Left-click either button to toggle its quick list. Configure each button separat
 
 Lists wrap to fit and can flip near screen edges without changing the saved points. Scroll oversized lists with the mouse wheel (hold Shift to scroll sideways). Existing buttons start with their previous side or corner and the opposite point on the list. Old diagonal flows become up or down.
 
-On **Sets**, choose a button under **Arrange list** and drag names to the insertion line. Each starts with your previous set order. Changing one list does not affect the other, rule priority or Blizzard's Equipment Manager. Left-click a set in the quick list to equip it, or right-click to close the list without equipping. Manual selection is unavailable in combat and is not queued.
+On **Sets**, the minimap and floating button lists appear side by side. Drag a name to the insertion line in its column to change only that button's order. A hidden button's column is grayed out and keeps its saved order. Show the button on **Buttons** to edit it again. The auto-equip checkboxes are shared across both columns.
+
+Left-click a set in the quick list to equip it, or right-click to close the list without equipping. Manual selection is unavailable in combat and is not queued.
 
 ## Events
 
@@ -95,5 +97,5 @@ The workflow creates an installable `ForeverGearSwitcher-<version>.zip` for ever
 To build an installable ZIP locally using the checked-in TOC version, run this from the repository root:
 
 ```sh
-zip -r -X ForeverGearSwitcher-3.0.0.zip ForeverGearSwitcher
+zip -r -X ForeverGearSwitcher-3.1.0.zip ForeverGearSwitcher
 ```

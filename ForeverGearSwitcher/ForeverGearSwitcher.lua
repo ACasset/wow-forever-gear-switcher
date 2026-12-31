@@ -1678,23 +1678,24 @@ local function createDragRow(parent, list, orderKey, width, height)
     return row
 end
 
-refreshSetOrder = function(page)
-    local width, step = page.content:GetWidth(), 22
-    for _, row in ipairs(page.rows) do
+local function refreshSetList(list, enabled)
+    list:SetAlpha(enabled and 1 or 0.5)
+    local width, step = list.content:GetWidth(), 22
+    for _, row in ipairs(list.rows) do
         row:Hide()
     end
-    page.menuSettings = db[page.orderFor]
-    local names = getSetNames(page.menuSettings)
+    local names = getSetNames(list.menuSettings)
     for index, name in ipairs(names) do
-        local row = page.rows[index]
+        local row = list.rows[index]
         if not row then
-            row = createDragRow(page.content, page, "setOrder", width, step - 1)
+            row = createDragRow(list.content, list, "setOrder", width, step - 1)
             row:SetPoint("TOPLEFT", 0, -(index - 1) * step)
             row.autoEquip = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
             row.autoEquip:SetSize(20, 20)
             row.autoEquip:SetPoint("LEFT")
             row.autoEquip:SetScript("OnClick", function(self)
                 db.autoEquipSets[row.value] = self:GetChecked() and true or nil
+                refreshSetOrder(window.setsTab)
                 local match = getTarget()
                 if match and match.name == row.value then evaluate(true) end
             end)
@@ -1706,15 +1707,23 @@ refreshSetOrder = function(page)
             row.label:SetWidth(width - 52)
             row.label:SetJustifyH("LEFT")
             row.label:SetWordWrap(false)
-            page.rows[index] = row
+            list.rows[index] = row
         end
         row.value = name
+        row:SetEnabled(enabled)
+        row:EnableMouse(enabled)
+        row.autoEquip:SetEnabled(enabled)
         row.autoEquip:SetChecked(db.autoEquipSets[name] == true)
         row.label:SetText(name)
         row.icon:SetTexture(setIcon(name))
         row:Show()
     end
-    page.content:SetHeight(math.max(#names * step, 1))
+    list.content:SetHeight(math.max(#names * step, 1))
+end
+
+refreshSetOrder = function(page)
+    refreshSetList(page.minimap, db.showMinimapButton)
+    refreshSetList(page.floating, db.floatingButton)
 end
 
 local function createPanel()
@@ -2500,35 +2509,43 @@ local function createMenuOptions(page, x, top, settings)
     return controls
 end
 
+local function addButtonDivider(page, top)
+    local divider = page:CreateTexture(nil, "ARTWORK")
+    divider:SetPoint("TOPLEFT", 310, -top)
+    divider:SetPoint("BOTTOMLEFT", 310, 8)
+    divider:SetWidth(1)
+    divider:SetColorTexture(accentColor[1], accentColor[2], accentColor[3], 0.5)
+end
+
+local function createSetList(page, x, title, settings)
+    local list = CreateFrame("Frame", nil, page)
+    list:SetPoint("TOPLEFT", x, -48)
+    list:SetPoint("BOTTOMLEFT", x, 0)
+    list:SetWidth(290)
+    list.menuSettings = settings
+    local label = list:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    label:SetPoint("TOPLEFT", 4, 0)
+    label:SetText(title)
+    addScrollList(list, 0, 24, 264)
+    return list
+end
+
 local function createSetsTab(frame)
     local page = createTab(frame, "Sets")
-    page.orderFor = db.floatingButton and not db.showMinimapButton and "floatingMenu" or "minimapMenu"
-    local label = page:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    label:SetPoint("TOPLEFT", 14, -16)
-    label:SetText("Arrange list:")
-    page.orderSelector = optionDropdown(page, 170, "Arrange list", page, "orderFor",
-        { "minimapMenu", "floatingMenu" }, { minimapMenu = "Minimap button", floatingMenu = "Floating button" },
-        function()
-            page.scroll:SetVerticalScroll(0)
-            refreshSetOrder(page)
-        end)
-    page.orderSelector:SetPoint("TOPLEFT", 108, -10)
     local hint = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("TOPLEFT", 14, -44)
-    hint:SetText("Drag names to arrange this button's list.\nCheck sets to auto-equip without asking across all rules.")
+    hint:SetPoint("TOPLEFT", 14, -12)
+    hint:SetText("Drag names to arrange each list. Show a hidden button on Buttons to edit its list.\nCheck a set in either list to auto-equip it without asking across all rules.")
     hint:SetJustifyH("LEFT")
-    addScrollList(page, 10, 80, 570)
+    addButtonDivider(page, 46)
+    page.minimap = createSetList(page, 10, "Minimap button", db.minimapMenu)
+    page.floating = createSetList(page, 325, "Floating button", db.floatingMenu)
     page:SetScript("OnShow", refreshSetOrder)
     return page
 end
 
 local function createButtonsTab(frame)
     local page = createTab(frame, "Buttons")
-    local divider = page:CreateTexture(nil, "ARTWORK")
-    divider:SetPoint("TOPLEFT", 310, -8)
-    divider:SetPoint("BOTTOMLEFT", 310, 8)
-    divider:SetWidth(1)
-    divider:SetColorTexture(accentColor[1], accentColor[2], accentColor[3], 0.5)
+    addButtonDivider(page, 8)
     frame.minimapButton = checkbox(page, 10, 8, "Show minimap button", function(self)
         db.showMinimapButton = self:GetChecked() and true or false
         updateGearButton()
