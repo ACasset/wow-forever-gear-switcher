@@ -1532,6 +1532,28 @@ do
     UnitClassification, creature = nil, nil
 end
 
+-- Unit data is unreadable while a hardware event handles a target change; such values can't key tables.
+do
+    local hidden = false
+    rawset(_G, "issecretvalue", function() return hidden end)
+    UnitClassification = function(unit) assert(unit == "target"); return "elite" end
+    zone, subzone, creature, creatureID, equipped = "Nowhere", "", "Humanoid", 1, nil
+    local profile = { schemaVersion = 7, enabled = true, ruleOrder = { "target" },
+        targetSets = { Humanoid = { "Dunes" }, Elite = { "Forest" } } }
+    events = loadAddon(profile)
+    hidden = true
+    events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
+    assert(equipped == nil, "an unreadable creature type must not match")
+    creature, creatureID = "Murloc", nil
+    events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
+    assert(equipped == nil and not profile.knownTargets.Murloc, "an unreadable classification must not match")
+    hidden = false
+    events:fire("OnEvent", "PLAYER_TARGET_CHANGED")
+    assert(equipped == 2, "readable unit data must match again")
+    rawset(_G, "issecretvalue", nil)
+    UnitClassification, creature, creatureID = nil, nil, nil
+end
+
 -- Old category and entry priorities become a single order. An individual event can cross both boundaries.
 do
     zone, subzone, creature, specGroup, mounted, equipped = "Tanaris", "", "Humanoid", 1, true, nil

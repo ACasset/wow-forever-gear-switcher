@@ -1,3 +1,7 @@
+## 3.0.1
+
+- Fixed a Lua error that could appear when you changed targets while **Targets** rules were active.
+
 ## 3.0.0
 
 - Choose exactly what appears on **Rules** with the new **Events** tab. Uncheck an event to stop using it without losing its sets or mode.
